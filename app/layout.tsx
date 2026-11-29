@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/contexts/CartContext";
+import { CallProvider } from "@/contexts/CallContext";
 import ChunkLoadRecovery from "@/components/ChunkLoadRecovery";
 import LabBottomNav from "@/components/LabBottomNav";
 import SessionGuard from "@/components/SessionGuard";
@@ -169,11 +170,13 @@ export default function RootLayout({
           }}
         />
         <CartProvider>
-          <ChunkLoadRecovery />
-          <SessionGuard />
-          <NavigationTracker />
-          {children}
-          <LabBottomNav />
+          <CallProvider>
+            <ChunkLoadRecovery />
+            <SessionGuard />
+            <NavigationTracker />
+            {children}
+            <LabBottomNav />
+          </CallProvider>
         </CartProvider>
       </body>
     </html>

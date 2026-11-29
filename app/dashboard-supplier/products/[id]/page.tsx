@@ -22,7 +22,7 @@ import {
   Play,
   FlaskConical,
 } from "lucide-react";
-import { getSupplierProducts, Product, updateProduct, deleteProduct } from "@/lib/api";
+import { getSupplierProductById, Product, updateProduct, deleteProduct } from "@/lib/api";
 import { LABO_TYPE_OPTIONS, type LaboTypeValue } from "@/lib/labo-types";
 import { getMediaUrl } from "@/lib/media-url";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
@@ -89,17 +89,12 @@ export default function ProductDetailPage() {
     const loadProduct = async () => {
       try {
         setIsLoading(true);
-        const result = await getSupplierProducts();
-        if (result.success && result.data) {
-          const foundProduct = result.data.products.find((p) => p.id === productId);
-          if (foundProduct) {
-            setProduct(foundProduct);
-            setEditFormData(buildEditForm(foundProduct));
-          } else {
-            setError("Produit non trouvé");
-          }
+        const result = await getSupplierProductById(productId);
+        if (result.success && result.data?.product) {
+          setProduct(result.data.product);
+          setEditFormData(buildEditForm(result.data.product));
         } else {
-          setError(result.message || "Erreur lors du chargement du produit");
+          setError(result.message || "Produit non trouvé");
         }
       } catch (err) {
         setError("Une erreur est survenue");

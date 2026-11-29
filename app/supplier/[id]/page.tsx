@@ -31,6 +31,7 @@ import { getMediaUrl } from "@/lib/media-url";
 import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import StartChatButton from "@/components/chat/StartChatButton";
+import StartCallButton from "@/components/call/StartCallButton";
 import RecommendedBadge from "@/components/RecommendedBadge";
 
 export default function SupplierDetailsPage() {
@@ -311,11 +312,19 @@ export default function SupplierDetailsPage() {
                     {isFavorite ? "Favori" : "Ajouter favori"}
                   </button>
                   {isLoggedIn && (
-                    <StartChatButton
-                      supplierId={supplierId}
-                      label="Contacter"
-                      className="inline-flex w-fit items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-blue-700 shadow-sm hover:bg-blue-50 disabled:opacity-60"
-                    />
+                    <>
+                      <StartChatButton
+                        supplierId={supplierId}
+                        label="Contacter"
+                        className="inline-flex w-fit items-center justify-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-blue-700 shadow-sm hover:bg-blue-50 disabled:opacity-60"
+                      />
+                      <StartCallButton
+                        peerId={supplierId}
+                        media="video"
+                        label="Appeler"
+                        className="inline-flex w-fit items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60"
+                      />
+                    </>
                   )}
                   {supplier.certife && (
                     <span className="px-2 sm:px-3 py-1 bg-green-500 text-white rounded-full text-xs font-semibold flex items-center gap-1 w-fit">

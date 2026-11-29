@@ -128,6 +128,34 @@ export const subscribeRealtime = (
 export const isRealtimeConnected = (): boolean => Boolean(socket?.connected);
 
 /**
+ * Wait until the shared socket is connected (or timeout).
+ * Safe to call before invite / accept / hangup.
+ */
+export const waitForRealtime = (timeoutMs = 10000): Promise<boolean> => {
+  const s = acquire();
+  if (s.connected) {
+    release();
+    return Promise.resolve(true);
+  }
+  if (!s.active) s.connect();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      s.off("connect", onConnect);
+      release();
+      resolve(ok);
+    };
+    const onConnect = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    s.once("connect", onConnect);
+  });
+};
+
+/**
  * Emit on the shared authenticated socket (messages, typing, …).
  * Acquires briefly so a one-shot emit works even before a page subscribed.
  */
@@ -145,6 +173,40 @@ export const emitRealtime = <T = unknown>(
     if (ack) s.emit(event, payload, ack);
     else s.emit(event, payload);
     return true;
+  } finally {
+    release();
+  }
+};
+
+/**
+ * Wait for connection, then emit with optional ack + timeout.
+ * Returns null on disconnect / timeout / missing ack.
+ */
+export const emitRealtimeAck = async <T = unknown>(
+  event: string,
+  payload: unknown,
+  timeoutMs = 12000
+): Promise<T | null> => {
+  const ready = await waitForRealtime(Math.min(timeoutMs, 10000));
+  if (!ready) return null;
+
+  const s = acquire();
+  try {
+    if (!s.connected) return null;
+    return await new Promise<T | null>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve(null);
+      }, timeoutMs);
+      s.emit(event, payload, (result: T) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      });
+    });
   } finally {
     release();
   }

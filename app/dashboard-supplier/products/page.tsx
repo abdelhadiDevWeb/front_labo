@@ -36,9 +36,9 @@ import {
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
-  getSupplierProducts,
-  getSupplierMachines,
-  getSupplierServices,
+  getAllSupplierProducts,
+  getAllSupplierMachines,
+  getAllSupplierServices,
   getSupplierHistoryXls,
   getHistoryXlsItems,
   deleteHistoryXlsItems,
@@ -319,9 +319,9 @@ function ProductsPageContent() {
         setIsLoading(true);
         const [productsResult, machinesResult, servicesResult, categoriesResult, historyResult] =
           await Promise.all([
-            getSupplierProducts(),
-            getSupplierMachines(),
-            getSupplierServices(),
+            getAllSupplierProducts(),
+            getAllSupplierMachines(),
+            getAllSupplierServices(),
             getPublicCategories(),
             getSupplierHistoryXls(),
           ]);
