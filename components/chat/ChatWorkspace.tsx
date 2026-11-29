@@ -23,7 +23,12 @@ import {
   Search,
   Send,
   ArrowLeft,
+  Phone,
+  PhoneMissed,
+  PhoneOff,
+  Video,
 } from "lucide-react";
+import StartCallButton from "@/components/call/StartCallButton";
 
 type Theme = "blue" | "green";
 
@@ -72,6 +77,37 @@ const formatDay = (iso?: string | null) => {
     month: "short",
     year: "numeric",
   });
+};
+
+const CallHistoryBubble = ({ message }: { message: ChatMessage }) => {
+  const outcome = message.callMeta?.outcome || "answered";
+  const isVideo = (message.callMeta?.media || "video") === "video";
+  const Icon =
+    outcome === "missed"
+      ? PhoneMissed
+      : outcome === "rejected" || outcome === "cancelled"
+        ? PhoneOff
+        : isVideo
+          ? Video
+          : Phone;
+  const tone =
+    outcome === "answered"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : outcome === "missed"
+        ? "border-amber-200 bg-amber-50 text-amber-800"
+        : "border-slate-200 bg-slate-100 text-slate-600";
+
+  return (
+    <div className="my-2 flex justify-center">
+      <div
+        className={`inline-flex max-w-[90%] items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-sm ${tone}`}
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{message.text}</span>
+        <span className="shrink-0 opacity-70">{formatTime(message.createdAt)}</span>
+      </div>
+    </div>
+  );
 };
 
 export default function ChatWorkspace({
@@ -277,6 +313,7 @@ export default function ChatWorkspace({
       conversationId: selectedId,
       senderId: viewerId,
       text,
+      type: "text",
       clientMessageId,
       createdAt: new Date().toISOString(),
       pending: true,
@@ -446,7 +483,7 @@ export default function ChatWorkspace({
               >
                 {(selected.peer?.name || "?").slice(0, 1).toUpperCase()}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold text-gray-900">
                   {selected.peer?.name || "Conversation"}
                 </p>
@@ -456,6 +493,18 @@ export default function ChatWorkspace({
                   </p>
                 )}
               </div>
+              {selected.peer?.id && (
+                <StartCallButton
+                  peerId={selected.peer.id}
+                  media="video"
+                  label="Appeler"
+                  className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                    theme === "green"
+                      ? "bg-green-700 hover:bg-green-800"
+                      : "bg-blue-600 hover:bg-blue-700"
+                  }`}
+                />
+              )}
             </header>
 
             <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50/70 px-3 py-4 sm:px-5">
@@ -474,6 +523,7 @@ export default function ChatWorkspace({
                   const showDay = day !== lastDay;
                   lastDay = day;
                   const mine = m.senderId === viewerId;
+                  const isCall = m.type === "call";
                   return (
                     <div key={m.id}>
                       {showDay && (
@@ -483,29 +533,33 @@ export default function ChatWorkspace({
                           </span>
                         </div>
                       )}
-                      <div
-                        className={`flex ${mine ? "justify-end" : "justify-start"}`}
-                      >
+                      {isCall ? (
+                        <CallHistoryBubble message={m} />
+                      ) : (
                         <div
-                          className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${
-                            mine
-                              ? `${t.bubbleMine} rounded-br-md`
-                              : "rounded-bl-md bg-white text-gray-900"
-                          } ${m.pending ? "opacity-70" : ""} ${
-                            m.failed ? "ring-2 ring-red-400" : ""
-                          }`}
+                          className={`flex ${mine ? "justify-end" : "justify-start"}`}
                         >
-                          <p className="whitespace-pre-wrap break-words">{m.text}</p>
-                          <p
-                            className={`mt-1 text-[10px] ${
-                              mine ? "text-white/70" : "text-gray-400"
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${
+                              mine
+                                ? `${t.bubbleMine} rounded-br-md`
+                                : "rounded-bl-md bg-white text-gray-900"
+                            } ${m.pending ? "opacity-70" : ""} ${
+                              m.failed ? "ring-2 ring-red-400" : ""
                             }`}
                           >
-                            {formatTime(m.createdAt)}
-                            {m.failed ? " · Échec" : m.pending ? " · …" : ""}
-                          </p>
+                            <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                            <p
+                              className={`mt-1 text-[10px] ${
+                                mine ? "text-white/70" : "text-gray-400"
+                              }`}
+                            >
+                              {formatTime(m.createdAt)}
+                              {m.failed ? " · Échec" : m.pending ? " · …" : ""}
+                            </p>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })

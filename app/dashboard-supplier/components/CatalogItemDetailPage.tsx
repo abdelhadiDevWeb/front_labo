@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import {
   UniqueDataItem,
-  getSupplierMachines,
-  getSupplierServices,
+  getSupplierMachineById,
+  getSupplierServiceById,
   updateMachine,
   updateService,
   deleteMachine,
@@ -122,35 +122,23 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
     setError(null);
     try {
       if (kind === "machine") {
-        const result = await getSupplierMachines();
-        if (!result.success || !result.data) {
-          setError(result.message || "Erreur lors du chargement");
+        const result = await getSupplierMachineById(itemId);
+        if (!result.success || !result.data?.machine) {
+          setError(result.message || labels.notFound);
           setItem(null);
           return;
         }
-        const found = result.data.machines.find((m) => String(m.id) === itemId);
-        if (!found) {
-          setError(labels.notFound);
-          setItem(null);
-          return;
-        }
-        setItem(found);
-        setFieldValues(buildFieldValues(found.unique_data || {}));
+        setItem(result.data.machine);
+        setFieldValues(buildFieldValues(result.data.machine.unique_data || {}));
       } else {
-        const result = await getSupplierServices();
-        if (!result.success || !result.data) {
-          setError(result.message || "Erreur lors du chargement");
+        const result = await getSupplierServiceById(itemId);
+        if (!result.success || !result.data?.service) {
+          setError(result.message || labels.notFound);
           setItem(null);
           return;
         }
-        const found = result.data.services.find((s) => String(s.id) === itemId);
-        if (!found) {
-          setError(labels.notFound);
-          setItem(null);
-          return;
-        }
-        setItem(found);
-        setFieldValues(buildFieldValues(found.unique_data || {}));
+        setItem(result.data.service);
+        setFieldValues(buildFieldValues(result.data.service.unique_data || {}));
       }
     } catch (err) {
       console.error("Load catalog item error:", err);

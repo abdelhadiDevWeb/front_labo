@@ -975,6 +975,59 @@ export const getSupplierProducts = async (
   }
 };
 
+/** Load every supplier product page (XLS catalogs can exceed the API page size). */
+export const getAllSupplierProducts = async (
+  params?: Omit<SupplierCatalogListParams, "cursor">
+): Promise<ApiResponse<{ products: Product[]; total: number }>> => {
+  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
+  const all: Product[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  let guard = 0;
+
+  while (guard < 200) {
+    guard += 1;
+    const result = await getSupplierProducts({
+      ...params,
+      limit: pageSize,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (all.length > 0) {
+        return { success: true, data: { products: all, total: total || all.length } };
+      }
+      return {
+        success: false,
+        message: result.message || "Failed to fetch products",
+      };
+    }
+    all.push(...(result.data.products || []));
+    total = result.data.total ?? all.length;
+    if (!result.data.hasMore || !result.data.nextCursor) break;
+    cursor = result.data.nextCursor;
+  }
+
+  return { success: true, data: { products: all, total: total || all.length } };
+};
+
+/** Fetch one owned product by id (avoids list pagination misses). */
+export const getSupplierProductById = async (
+  productId: string
+): Promise<ApiResponse<{ product: Product }>> => {
+  const result = await getSupplierProducts({ search: productId, limit: 1 });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch product",
+    };
+  }
+  const product = (result.data.products || []).find((p) => String(p.id) === String(productId));
+  if (!product) {
+    return { success: false, message: "Produit non trouvé" };
+  }
+  return { success: true, data: { product } };
+};
+
 export interface HistoryXlsRecord {
   id: string;
   type: "product" | "machine" | "service";
@@ -1135,6 +1188,59 @@ export const getSupplierMachines = async (
   }
 };
 
+export const getAllSupplierMachines = async (
+  params?: Omit<SupplierCatalogListParams, "cursor">
+): Promise<ApiResponse<{ machines: UniqueDataItem[]; total: number }>> => {
+  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
+  const all: UniqueDataItem[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  let guard = 0;
+
+  while (guard < 200) {
+    guard += 1;
+    const result = await getSupplierMachines({
+      ...params,
+      limit: pageSize,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (all.length > 0) {
+        return { success: true, data: { machines: all, total: total || all.length } };
+      }
+      return {
+        success: false,
+        message: result.message || "Failed to fetch machines",
+      };
+    }
+    all.push(...(result.data.machines || []));
+    total = result.data.total ?? all.length;
+    if (!result.data.hasMore || !result.data.nextCursor) break;
+    cursor = result.data.nextCursor;
+  }
+
+  return { success: true, data: { machines: all, total: total || all.length } };
+};
+
+export const getSupplierMachineById = async (
+  machineId: string
+): Promise<ApiResponse<{ machine: UniqueDataItem }>> => {
+  const result = await getSupplierMachines({ search: machineId, limit: 1 });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch machine",
+    };
+  }
+  const machine = (result.data.machines || []).find(
+    (m) => String(m.id) === String(machineId)
+  );
+  if (!machine) {
+    return { success: false, message: "Machine introuvable" };
+  }
+  return { success: true, data: { machine } };
+};
+
 export const getSupplierServices = async (
   params?: SupplierCatalogListParams
 ): Promise<
@@ -1169,6 +1275,59 @@ export const getSupplierServices = async (
       message: "Network error. Please check your connection.",
     };
   }
+};
+
+export const getAllSupplierServices = async (
+  params?: Omit<SupplierCatalogListParams, "cursor">
+): Promise<ApiResponse<{ services: UniqueDataItem[]; total: number }>> => {
+  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
+  const all: UniqueDataItem[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  let guard = 0;
+
+  while (guard < 200) {
+    guard += 1;
+    const result = await getSupplierServices({
+      ...params,
+      limit: pageSize,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (all.length > 0) {
+        return { success: true, data: { services: all, total: total || all.length } };
+      }
+      return {
+        success: false,
+        message: result.message || "Failed to fetch services",
+      };
+    }
+    all.push(...(result.data.services || []));
+    total = result.data.total ?? all.length;
+    if (!result.data.hasMore || !result.data.nextCursor) break;
+    cursor = result.data.nextCursor;
+  }
+
+  return { success: true, data: { services: all, total: total || all.length } };
+};
+
+export const getSupplierServiceById = async (
+  serviceId: string
+): Promise<ApiResponse<{ service: UniqueDataItem }>> => {
+  const result = await getSupplierServices({ search: serviceId, limit: 1 });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch service",
+    };
+  }
+  const service = (result.data.services || []).find(
+    (s) => String(s.id) === String(serviceId)
+  );
+  if (!service) {
+    return { success: false, message: "Service introuvable" };
+  }
+  return { success: true, data: { service } };
 };
 
 export type UpdateCatalogItemData = {
@@ -1475,11 +1634,24 @@ export interface ChatConversation {
   createdAt?: string;
 }
 
+export type ChatCallOutcome = "answered" | "missed" | "rejected" | "cancelled";
+
+export interface ChatCallMeta {
+  callId: string;
+  media: "audio" | "video";
+  outcome: ChatCallOutcome;
+  durationSec: number;
+  callerId?: string | null;
+  calleeId?: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
   senderId: string;
   text: string;
+  type?: "text" | "call";
+  callMeta?: ChatCallMeta | null;
   clientMessageId?: string | null;
   createdAt: string;
 }
