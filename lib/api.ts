@@ -914,6 +914,7 @@ export type SupplierCatalogListParams = {
   search?: string;
   limit?: number;
   cursor?: string;
+  all?: boolean;
   /** Omit these catalog item ids from results (e.g. already sponsored). */
   excludeIds?: string[];
 };
@@ -926,6 +927,7 @@ const buildSupplierCatalogQuery = (params?: SupplierCatalogListParams): string =
     qs.set("limit", String(Math.trunc(params.limit)));
   }
   if (params.cursor?.trim()) qs.set("cursor", params.cursor.trim());
+  if (params.all) qs.set("all", "1");
   if (params.excludeIds?.length) {
     const unique = Array.from(
       new Set(params.excludeIds.map((id) => String(id).trim()).filter(Boolean))
@@ -979,53 +981,51 @@ export const getSupplierProducts = async (
 export const getAllSupplierProducts = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ products: Product[]; total: number }>> => {
-  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
-  const all: Product[] = [];
-  let cursor: string | undefined;
-  let total = 0;
-  let guard = 0;
-
-  while (guard < 200) {
-    guard += 1;
-    const result = await getSupplierProducts({
-      ...params,
-      limit: pageSize,
-      cursor,
-    });
-    if (!result.success || !result.data) {
-      if (all.length > 0) {
-        return { success: true, data: { products: all, total: total || all.length } };
-      }
-      return {
-        success: false,
-        message: result.message || "Failed to fetch products",
-      };
-    }
-    all.push(...(result.data.products || []));
-    total = result.data.total ?? all.length;
-    if (!result.data.hasMore || !result.data.nextCursor) break;
-    cursor = result.data.nextCursor;
+  const result = await getSupplierProducts({ ...params, all: true, limit: 10000, cursor: undefined });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch products",
+    };
   }
-
-  return { success: true, data: { products: all, total: total || all.length } };
+  return {
+    success: true,
+    data: {
+      products: result.data.products || [],
+      total: result.data.total ?? (result.data.products || []).length,
+    },
+  };
 };
 
 /** Fetch one owned product by id (avoids list pagination misses). */
 export const getSupplierProductById = async (
   productId: string
 ): Promise<ApiResponse<{ product: Product }>> => {
-  const result = await getSupplierProducts({ search: productId, limit: 1 });
-  if (!result.success || !result.data) {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/products/${productId}`, {
+      method: "GET",
+      credentials: "include",
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to fetch product",
+      };
+    }
+    return {
+      success: true,
+      data: {
+        product: result.data.product,
+      },
+    };
+  } catch (error) {
+    console.error("Error fetching supplier product by id:", error);
     return {
       success: false,
-      message: result.message || "Failed to fetch product",
+      message: "Network error while fetching product",
     };
   }
-  const product = (result.data.products || []).find((p) => String(p.id) === String(productId));
-  if (!product) {
-    return { success: false, message: "Produit non trouvé" };
-  }
-  return { success: true, data: { product } };
 };
 
 export interface HistoryXlsRecord {
@@ -1191,54 +1191,50 @@ export const getSupplierMachines = async (
 export const getAllSupplierMachines = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ machines: UniqueDataItem[]; total: number }>> => {
-  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
-  const all: UniqueDataItem[] = [];
-  let cursor: string | undefined;
-  let total = 0;
-  let guard = 0;
-
-  while (guard < 200) {
-    guard += 1;
-    const result = await getSupplierMachines({
-      ...params,
-      limit: pageSize,
-      cursor,
-    });
-    if (!result.success || !result.data) {
-      if (all.length > 0) {
-        return { success: true, data: { machines: all, total: total || all.length } };
-      }
-      return {
-        success: false,
-        message: result.message || "Failed to fetch machines",
-      };
-    }
-    all.push(...(result.data.machines || []));
-    total = result.data.total ?? all.length;
-    if (!result.data.hasMore || !result.data.nextCursor) break;
-    cursor = result.data.nextCursor;
+  const result = await getSupplierMachines({ ...params, all: true, limit: 10000, cursor: undefined });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch machines",
+    };
   }
-
-  return { success: true, data: { machines: all, total: total || all.length } };
+  return {
+    success: true,
+    data: {
+      machines: result.data.machines || [],
+      total: result.data.total ?? (result.data.machines || []).length,
+    },
+  };
 };
 
 export const getSupplierMachineById = async (
   machineId: string
 ): Promise<ApiResponse<{ machine: UniqueDataItem }>> => {
-  const result = await getSupplierMachines({ search: machineId, limit: 1 });
-  if (!result.success || !result.data) {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/machines/${machineId}`, {
+      method: "GET",
+      credentials: "include",
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to fetch machine",
+      };
+    }
+    return {
+      success: true,
+      data: {
+        machine: result.data.machine,
+      },
+    };
+  } catch (error) {
+    console.error("Error fetching supplier machine by id:", error);
     return {
       success: false,
-      message: result.message || "Failed to fetch machine",
+      message: "Network error while fetching machine",
     };
   }
-  const machine = (result.data.machines || []).find(
-    (m) => String(m.id) === String(machineId)
-  );
-  if (!machine) {
-    return { success: false, message: "Machine introuvable" };
-  }
-  return { success: true, data: { machine } };
 };
 
 export const getSupplierServices = async (
@@ -1280,54 +1276,50 @@ export const getSupplierServices = async (
 export const getAllSupplierServices = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ services: UniqueDataItem[]; total: number }>> => {
-  const pageSize = Math.min(Math.max(params?.limit ?? 100, 1), 100);
-  const all: UniqueDataItem[] = [];
-  let cursor: string | undefined;
-  let total = 0;
-  let guard = 0;
-
-  while (guard < 200) {
-    guard += 1;
-    const result = await getSupplierServices({
-      ...params,
-      limit: pageSize,
-      cursor,
-    });
-    if (!result.success || !result.data) {
-      if (all.length > 0) {
-        return { success: true, data: { services: all, total: total || all.length } };
-      }
-      return {
-        success: false,
-        message: result.message || "Failed to fetch services",
-      };
-    }
-    all.push(...(result.data.services || []));
-    total = result.data.total ?? all.length;
-    if (!result.data.hasMore || !result.data.nextCursor) break;
-    cursor = result.data.nextCursor;
+  const result = await getSupplierServices({ ...params, all: true, limit: 10000, cursor: undefined });
+  if (!result.success || !result.data) {
+    return {
+      success: false,
+      message: result.message || "Failed to fetch services",
+    };
   }
-
-  return { success: true, data: { services: all, total: total || all.length } };
+  return {
+    success: true,
+    data: {
+      services: result.data.services || [],
+      total: result.data.total ?? (result.data.services || []).length,
+    },
+  };
 };
 
 export const getSupplierServiceById = async (
   serviceId: string
 ): Promise<ApiResponse<{ service: UniqueDataItem }>> => {
-  const result = await getSupplierServices({ search: serviceId, limit: 1 });
-  if (!result.success || !result.data) {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/services/${serviceId}`, {
+      method: "GET",
+      credentials: "include",
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to fetch service",
+      };
+    }
+    return {
+      success: true,
+      data: {
+        service: result.data.service,
+      },
+    };
+  } catch (error) {
+    console.error("Error fetching supplier service by id:", error);
     return {
       success: false,
-      message: result.message || "Failed to fetch service",
+      message: "Network error while fetching service",
     };
   }
-  const service = (result.data.services || []).find(
-    (s) => String(s.id) === String(serviceId)
-  );
-  if (!service) {
-    return { success: false, message: "Service introuvable" };
-  }
-  return { success: true, data: { service } };
 };
 
 export type UpdateCatalogItemData = {
