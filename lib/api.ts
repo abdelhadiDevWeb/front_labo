@@ -938,6 +938,42 @@ const buildSupplierCatalogQuery = (params?: SupplierCatalogListParams): string =
   return s ? `?${s}` : "";
 };
 
+/** Real owned catalog totals for Marché cards (not affected by list page size). */
+export const getSupplierCatalogCounts = async (): Promise<
+  ApiResponse<{ product: number; machine: number; service: number; all: number }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/catalog-counts`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to fetch catalog counts",
+      };
+    }
+    const data = result.data || {};
+    return {
+      success: true,
+      data: {
+        product: Number(data.product) || 0,
+        machine: Number(data.machine) || 0,
+        service: Number(data.service) || 0,
+        all: Number(data.all) || 0,
+      },
+    };
+  } catch (error) {
+    devError("Get catalog counts error:", error);
+    return {
+      success: false,
+      message: "Network error while fetching catalog counts",
+    };
+  }
+};
+
 // Get supplier products (optional backend search + limit)
 export const getSupplierProducts = async (
   params?: SupplierCatalogListParams

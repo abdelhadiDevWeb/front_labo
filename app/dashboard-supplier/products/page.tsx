@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
+  getSupplierCatalogCounts,
   getSupplierProducts,
   getSupplierMachines,
   getSupplierServices,
@@ -293,10 +294,12 @@ function ProductsPageContent() {
   } | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const catalogPagingRef = useRef(catalogPaging);
+  const catalogTotalsRef = useRef(catalogTotals);
   const filterKindRef = useRef(filterKind);
   const isLoadingMoreRef = useRef(false);
 
   catalogPagingRef.current = catalogPaging;
+  catalogTotalsRef.current = catalogTotals;
   filterKindRef.current = filterKind;
 
   const loadSponsorData = async () => {
@@ -355,7 +358,6 @@ function ProductsPageContent() {
         return {
           success: true as const,
           items: (result.data.products || []).map(productToItem),
-          total: result.data.total ?? (result.data.products || []).length,
           nextCursor: result.data.nextCursor ?? null,
           hasMore: Boolean(result.data.hasMore),
         };
@@ -371,7 +373,6 @@ function ProductsPageContent() {
         return {
           success: true as const,
           items: (result.data.machines || []).map((m) => uniqueDataToItem(m, "machine")),
-          total: result.data.total ?? (result.data.machines || []).length,
           nextCursor: result.data.nextCursor ?? null,
           hasMore: Boolean(result.data.hasMore),
         };
@@ -386,7 +387,6 @@ function ProductsPageContent() {
       return {
         success: true as const,
         items: (result.data.services || []).map((s) => uniqueDataToItem(s, "service")),
-        total: result.data.total ?? (result.data.services || []).length,
         nextCursor: result.data.nextCursor ?? null,
         hasMore: Boolean(result.data.hasMore),
       };
@@ -416,6 +416,11 @@ function ProductsPageContent() {
 
       const nextPaging: CatalogKindState = { ...catalogPagingRef.current };
       const appended: MarketplaceItem[] = [];
+      const loadedByKind: Record<MarketplaceKind, number> = {
+        product: 0,
+        machine: 0,
+        service: 0,
+      };
 
       for (const { kind, result } of results) {
         if (!result.success) {
@@ -423,14 +428,15 @@ function ProductsPageContent() {
           continue;
         }
         appended.push(...result.items);
+        loadedByKind[kind] = result.items.length;
+        const lastId =
+          result.items.length > 0
+            ? String(result.items[result.items.length - 1].id)
+            : nextPaging[kind].cursor;
         nextPaging[kind] = {
-          cursor: result.nextCursor,
-          hasMore: result.hasMore,
+          cursor: result.nextCursor || lastId,
+          hasMore: Boolean(result.hasMore) || result.items.length >= CATALOG_PAGE_LIMIT,
         };
-        setCatalogTotals((prev) => ({
-          ...prev,
-          [kind]: result.total,
-        }));
       }
 
       if (appended.length > 0) {
@@ -442,8 +448,27 @@ function ProductsPageContent() {
             seen.add(key);
             return true;
           });
-          return unique.length ? [...prev, ...unique] : prev;
+          const merged = unique.length ? [...prev, ...unique] : prev;
+
+          // Stop paging once loaded items reach the real catalog totals.
+          const totals = catalogTotalsRef.current;
+          for (const kind of pending) {
+            const loaded = merged.filter((item) => item.kind === kind).length;
+            const total = totals[kind];
+            if (loaded >= total || loadedByKind[kind] === 0) {
+              nextPaging[kind] = {
+                ...nextPaging[kind],
+                hasMore: false,
+              };
+            }
+          }
+
+          return merged;
         });
+      } else {
+        for (const kind of pending) {
+          nextPaging[kind] = { ...nextPaging[kind], hasMore: false };
+        }
       }
       setCatalogPaging(nextPaging);
     } catch (err) {
@@ -461,38 +486,78 @@ function ProductsPageContent() {
       try {
         setIsLoading(true);
         setError(null);
-        const [productsResult, machinesResult, servicesResult, categoriesResult, historyResult] =
-          await Promise.all([
-            fetchKindPage("product"),
-            fetchKindPage("machine"),
-            fetchKindPage("service"),
-            getPublicCategories(),
-            getSupplierHistoryXls(),
-          ]);
+        const [
+          countsResult,
+          productsResult,
+          machinesResult,
+          servicesResult,
+          categoriesResult,
+          historyResult,
+        ] = await Promise.all([
+          getSupplierCatalogCounts(),
+          fetchKindPage("product"),
+          fetchKindPage("machine"),
+          fetchKindPage("service"),
+          getPublicCategories(),
+          getSupplierHistoryXls(),
+        ]);
+
+        const counts = countsResult.success && countsResult.data
+          ? countsResult.data
+          : { product: 0, machine: 0, service: 0, all: 0 };
 
         setCatalogTotals({
-          product: productsResult.success ? productsResult.total : 0,
-          machine: machinesResult.success ? machinesResult.total : 0,
-          service: servicesResult.success ? servicesResult.total : 0,
+          product: counts.product,
+          machine: counts.machine,
+          service: counts.service,
         });
+
+        const productItems = productsResult.success ? productsResult.items : [];
+        const machineItems = machinesResult.success ? machinesResult.items : [];
+        const serviceItems = servicesResult.success ? servicesResult.items : [];
+
+        const pagingFor = (
+          items: MarketplaceItem[],
+          total: number,
+          nextCursor: string | null,
+          apiHasMore: boolean
+        ) => {
+          const loaded = items.length;
+          const hasMore = Boolean(apiHasMore) || loaded < total;
+          const cursor =
+            nextCursor ||
+            (hasMore && loaded > 0 ? String(items[loaded - 1].id) : null);
+          return { cursor, hasMore };
+        };
 
         setCatalogPaging({
           product: productsResult.success
-            ? { cursor: productsResult.nextCursor, hasMore: productsResult.hasMore }
+            ? pagingFor(
+                productItems,
+                counts.product,
+                productsResult.nextCursor,
+                productsResult.hasMore
+              )
             : { cursor: null, hasMore: false },
           machine: machinesResult.success
-            ? { cursor: machinesResult.nextCursor, hasMore: machinesResult.hasMore }
+            ? pagingFor(
+                machineItems,
+                counts.machine,
+                machinesResult.nextCursor,
+                machinesResult.hasMore
+              )
             : { cursor: null, hasMore: false },
           service: servicesResult.success
-            ? { cursor: servicesResult.nextCursor, hasMore: servicesResult.hasMore }
+            ? pagingFor(
+                serviceItems,
+                counts.service,
+                servicesResult.nextCursor,
+                servicesResult.hasMore
+              )
             : { cursor: null, hasMore: false },
         });
 
-        setMarketplaceItems([
-          ...(productsResult.success ? productsResult.items : []),
-          ...(machinesResult.success ? machinesResult.items : []),
-          ...(servicesResult.success ? servicesResult.items : []),
-        ]);
+        setMarketplaceItems([...productItems, ...machineItems, ...serviceItems]);
 
         if (categoriesResult.success && categoriesResult.data?.categories) {
           setCatalogCategories(categoriesResult.data.categories);
