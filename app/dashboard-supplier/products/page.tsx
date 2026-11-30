@@ -502,15 +502,26 @@ function ProductsPageContent() {
           getSupplierHistoryXls(),
         ]);
 
+        const fromHistory = { product: 0, machine: 0, service: 0 };
+        if (historyResult.success && historyResult.data?.history) {
+          for (const row of historyResult.data.history) {
+            if (row.type === "product" || row.type === "machine" || row.type === "service") {
+              fromHistory[row.type] += Number(row.itemsCount) || 0;
+            }
+          }
+        }
+
         const counts = countsResult.success && countsResult.data
           ? countsResult.data
           : { product: 0, machine: 0, service: 0, all: 0 };
 
-        setCatalogTotals({
-          product: counts.product,
-          machine: counts.machine,
-          service: counts.service,
-        });
+        // Marché cards = total items from all supplier XLS (API counts + history sum).
+        const nextTotals = {
+          product: Math.max(counts.product, fromHistory.product),
+          machine: Math.max(counts.machine, fromHistory.machine),
+          service: Math.max(counts.service, fromHistory.service),
+        };
+        setCatalogTotals(nextTotals);
 
         const productItems = productsResult.success ? productsResult.items : [];
         const machineItems = machinesResult.success ? machinesResult.items : [];
@@ -534,7 +545,7 @@ function ProductsPageContent() {
           product: productsResult.success
             ? pagingFor(
                 productItems,
-                counts.product,
+                nextTotals.product,
                 productsResult.nextCursor,
                 productsResult.hasMore
               )
@@ -542,7 +553,7 @@ function ProductsPageContent() {
           machine: machinesResult.success
             ? pagingFor(
                 machineItems,
-                counts.machine,
+                nextTotals.machine,
                 machinesResult.nextCursor,
                 machinesResult.hasMore
               )
@@ -550,7 +561,7 @@ function ProductsPageContent() {
           service: servicesResult.success
             ? pagingFor(
                 serviceItems,
-                counts.service,
+                nextTotals.service,
                 servicesResult.nextCursor,
                 servicesResult.hasMore
               )
