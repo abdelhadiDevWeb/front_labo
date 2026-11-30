@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense, useMemo } from "react";
+import { useState, useEffect, Suspense, useMemo, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import {
@@ -36,9 +36,10 @@ import {
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
-  getAllSupplierProducts,
-  getAllSupplierMachines,
-  getAllSupplierServices,
+  getSupplierCatalogCounts,
+  getSupplierProducts,
+  getSupplierMachines,
+  getSupplierServices,
   getSupplierHistoryXls,
   getHistoryXlsItems,
   deleteHistoryXlsItems,
@@ -70,6 +71,19 @@ import { LABO_TYPE_OPTIONS, type LaboTypeValue } from "@/lib/labo-types";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 
 type MarketplaceKind = "product" | "machine" | "service";
+
+const CATALOG_PAGE_LIMIT = 24;
+
+type CatalogKindState = Record<
+  MarketplaceKind,
+  { cursor: string | null; hasMore: boolean }
+>;
+
+const emptyCatalogKindState = (): CatalogKindState => ({
+  product: { cursor: null, hasMore: false },
+  machine: { cursor: null, hasMore: false },
+  service: { cursor: null, hasMore: false },
+});
 
 interface MarketplaceItem {
   id: string;
@@ -220,6 +234,13 @@ function ProductsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [marketplaceItems, setMarketplaceItems] = useState<MarketplaceItem[]>([]);
+  const [catalogTotals, setCatalogTotals] = useState({
+    product: 0,
+    machine: 0,
+    service: 0,
+  });
+  const [catalogPaging, setCatalogPaging] = useState<CatalogKindState>(emptyCatalogKindState);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [xlsHistory, setXlsHistory] = useState<HistoryXlsRecord[]>([]);
   const [isLoadingXlsHistory, setIsLoadingXlsHistory] = useState(true);
   const [xlsHistoryOpen, setXlsHistoryOpen] = useState(false);
@@ -271,6 +292,15 @@ function ProductsPageContent() {
     url: string;
     title: string;
   } | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const catalogPagingRef = useRef(catalogPaging);
+  const catalogTotalsRef = useRef(catalogTotals);
+  const filterKindRef = useRef(filterKind);
+  const isLoadingMoreRef = useRef(false);
+
+  catalogPagingRef.current = catalogPaging;
+  catalogTotalsRef.current = catalogTotals;
+  filterKindRef.current = filterKind;
 
   const loadSponsorData = async () => {
     setIsLoadingSponsor(true);
@@ -311,33 +341,223 @@ function ProductsPageContent() {
     }
   };
 
+  const fetchKindPage = useCallback(
+    async (kind: MarketplaceKind, cursor?: string | null) => {
+      const params = {
+        limit: CATALOG_PAGE_LIMIT,
+        cursor: cursor || undefined,
+      };
+      if (kind === "product") {
+        const result = await getSupplierProducts(params);
+        if (!result.success || !result.data) {
+          return {
+            success: false as const,
+            message: result.message || "Failed to fetch products",
+          };
+        }
+        return {
+          success: true as const,
+          items: (result.data.products || []).map(productToItem),
+          nextCursor: result.data.nextCursor ?? null,
+          hasMore: Boolean(result.data.hasMore),
+        };
+      }
+      if (kind === "machine") {
+        const result = await getSupplierMachines(params);
+        if (!result.success || !result.data) {
+          return {
+            success: false as const,
+            message: result.message || "Failed to fetch machines",
+          };
+        }
+        return {
+          success: true as const,
+          items: (result.data.machines || []).map((m) => uniqueDataToItem(m, "machine")),
+          nextCursor: result.data.nextCursor ?? null,
+          hasMore: Boolean(result.data.hasMore),
+        };
+      }
+      const result = await getSupplierServices(params);
+      if (!result.success || !result.data) {
+        return {
+          success: false as const,
+          message: result.message || "Failed to fetch services",
+        };
+      }
+      return {
+        success: true as const,
+        items: (result.data.services || []).map((s) => uniqueDataToItem(s, "service")),
+        nextCursor: result.data.nextCursor ?? null,
+        hasMore: Boolean(result.data.hasMore),
+      };
+    },
+    []
+  );
+
+  const loadMoreCatalog = useCallback(async () => {
+    if (isLoadingMoreRef.current) return;
+
+    const currentFilter = filterKindRef.current;
+    const paging = catalogPagingRef.current;
+    const kindsToLoad: MarketplaceKind[] =
+      currentFilter === "all" ? ["product", "machine", "service"] : [currentFilter];
+    const pending = kindsToLoad.filter((kind) => paging[kind].hasMore);
+    if (pending.length === 0) return;
+
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    try {
+      const results = await Promise.all(
+        pending.map(async (kind) => ({
+          kind,
+          result: await fetchKindPage(kind, paging[kind].cursor),
+        }))
+      );
+
+      const nextPaging: CatalogKindState = { ...catalogPagingRef.current };
+      const appended: MarketplaceItem[] = [];
+      const loadedByKind: Record<MarketplaceKind, number> = {
+        product: 0,
+        machine: 0,
+        service: 0,
+      };
+
+      for (const { kind, result } of results) {
+        if (!result.success) {
+          nextPaging[kind] = { ...nextPaging[kind], hasMore: false };
+          continue;
+        }
+        appended.push(...result.items);
+        loadedByKind[kind] = result.items.length;
+        const lastId =
+          result.items.length > 0
+            ? String(result.items[result.items.length - 1].id)
+            : nextPaging[kind].cursor;
+        nextPaging[kind] = {
+          cursor: result.nextCursor || lastId,
+          hasMore: Boolean(result.hasMore) || result.items.length >= CATALOG_PAGE_LIMIT,
+        };
+      }
+
+      if (appended.length > 0) {
+        setMarketplaceItems((prev) => {
+          const seen = new Set(prev.map((item) => `${item.kind}:${item.id}`));
+          const unique = appended.filter((item) => {
+            const key = `${item.kind}:${item.id}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          const merged = unique.length ? [...prev, ...unique] : prev;
+
+          // Stop paging once loaded items reach the real catalog totals.
+          const totals = catalogTotalsRef.current;
+          for (const kind of pending) {
+            const loaded = merged.filter((item) => item.kind === kind).length;
+            const total = totals[kind];
+            if (loaded >= total || loadedByKind[kind] === 0) {
+              nextPaging[kind] = {
+                ...nextPaging[kind],
+                hasMore: false,
+              };
+            }
+          }
+
+          return merged;
+        });
+      } else {
+        for (const kind of pending) {
+          nextPaging[kind] = { ...nextPaging[kind], hasMore: false };
+        }
+      }
+      setCatalogPaging(nextPaging);
+    } catch (err) {
+      console.error("Load more marketplace error:", err);
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+    }
+  }, [fetchKindPage]);
+
   useEffect(() => {
     setMounted(true);
 
     const init = async () => {
       try {
         setIsLoading(true);
-        const [productsResult, machinesResult, servicesResult, categoriesResult, historyResult] =
-          await Promise.all([
-            getAllSupplierProducts(),
-            getAllSupplierMachines(),
-            getAllSupplierServices(),
-            getPublicCategories(),
-            getSupplierHistoryXls(),
-          ]);
-
-        const loadedProducts =
-          productsResult.success && productsResult.data ? productsResult.data.products || [] : [];
-        const loadedMachines =
-          machinesResult.success && machinesResult.data ? machinesResult.data.machines || [] : [];
-        const loadedServices =
-          servicesResult.success && servicesResult.data ? servicesResult.data.services || [] : [];
-
-        setMarketplaceItems([
-          ...loadedProducts.map(productToItem),
-          ...loadedMachines.map((m) => uniqueDataToItem(m, "machine")),
-          ...loadedServices.map((s) => uniqueDataToItem(s, "service")),
+        setError(null);
+        const [
+          countsResult,
+          productsResult,
+          machinesResult,
+          servicesResult,
+          categoriesResult,
+          historyResult,
+        ] = await Promise.all([
+          getSupplierCatalogCounts(),
+          fetchKindPage("product"),
+          fetchKindPage("machine"),
+          fetchKindPage("service"),
+          getPublicCategories(),
+          getSupplierHistoryXls(),
         ]);
+
+        const counts = countsResult.success && countsResult.data
+          ? countsResult.data
+          : { product: 0, machine: 0, service: 0, all: 0 };
+
+        setCatalogTotals({
+          product: counts.product,
+          machine: counts.machine,
+          service: counts.service,
+        });
+
+        const productItems = productsResult.success ? productsResult.items : [];
+        const machineItems = machinesResult.success ? machinesResult.items : [];
+        const serviceItems = servicesResult.success ? servicesResult.items : [];
+
+        const pagingFor = (
+          items: MarketplaceItem[],
+          total: number,
+          nextCursor: string | null,
+          apiHasMore: boolean
+        ) => {
+          const loaded = items.length;
+          const hasMore = Boolean(apiHasMore) || loaded < total;
+          const cursor =
+            nextCursor ||
+            (hasMore && loaded > 0 ? String(items[loaded - 1].id) : null);
+          return { cursor, hasMore };
+        };
+
+        setCatalogPaging({
+          product: productsResult.success
+            ? pagingFor(
+                productItems,
+                counts.product,
+                productsResult.nextCursor,
+                productsResult.hasMore
+              )
+            : { cursor: null, hasMore: false },
+          machine: machinesResult.success
+            ? pagingFor(
+                machineItems,
+                counts.machine,
+                machinesResult.nextCursor,
+                machinesResult.hasMore
+              )
+            : { cursor: null, hasMore: false },
+          service: servicesResult.success
+            ? pagingFor(
+                serviceItems,
+                counts.service,
+                servicesResult.nextCursor,
+                servicesResult.hasMore
+              )
+            : { cursor: null, hasMore: false },
+        });
+
+        setMarketplaceItems([...productItems, ...machineItems, ...serviceItems]);
 
         if (categoriesResult.success && categoriesResult.data?.categories) {
           setCatalogCategories(categoriesResult.data.categories);
@@ -350,9 +570,9 @@ function ProductsPageContent() {
 
         if (!productsResult.success && !machinesResult.success && !servicesResult.success) {
           setError(
-            productsResult.message ||
-              machinesResult.message ||
-              servicesResult.message ||
+            (!productsResult.success && productsResult.message) ||
+              (!machinesResult.success && machinesResult.message) ||
+              (!servicesResult.success && servicesResult.message) ||
               "Erreur lors du chargement du MarketPlace"
           );
         }
@@ -375,7 +595,24 @@ function ProductsPageContent() {
     };
 
     void init();
-  }, [router, searchParams]);
+  }, [router, searchParams, fetchKindPage]);
+
+  useEffect(() => {
+    const node = loadMoreSentinelRef.current;
+    if (!node || isLoading) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreCatalog();
+        }
+      },
+      { root: null, rootMargin: "320px 0px", threshold: 0 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isLoading, loadMoreCatalog, filterKind, marketplaceItems.length]);
 
   const handleCompletePayment = async (sponsorProductId: string) => {
     setResumingPaymentId(sponsorProductId);
@@ -582,7 +819,7 @@ function ProductsPageContent() {
     [itemsAvailableForSponsor, sponsorItemKind]
   );
 
-  const sponsorKindTotal = marketplaceItems.filter((item) => item.kind === sponsorItemKind).length;
+  const sponsorKindTotal = catalogTotals[sponsorItemKind];
 
   const sponsorHistoryByProduct = useMemo(() => {
     const grouped = new Map<
@@ -921,10 +1158,10 @@ function ProductsPageContent() {
   });
 
   const kindCounts = {
-    all: marketplaceItems.length,
-    product: marketplaceItems.filter((i) => i.kind === "product").length,
-    machine: marketplaceItems.filter((i) => i.kind === "machine").length,
-    service: marketplaceItems.filter((i) => i.kind === "service").length,
+    product: catalogTotals.product,
+    machine: catalogTotals.machine,
+    service: catalogTotals.service,
+    all: catalogTotals.product + catalogTotals.machine + catalogTotals.service,
   };
 
   const kindLabel = (kind: MarketplaceKind) =>
@@ -1004,6 +1241,8 @@ function ProductsPageContent() {
         return;
       }
       const deletedId = viewingHistory.id;
+      const removedCount = historyItems.length;
+      const removedKind = viewingHistory.type;
       setXlsHistory((prev) => prev.filter((h) => h.id !== deletedId));
       setMarketplaceItems((prev) =>
         prev.filter(
@@ -1014,6 +1253,10 @@ function ProductsPageContent() {
             )
         )
       );
+      setCatalogTotals((prev) => ({
+        ...prev,
+        [removedKind]: Math.max(0, prev[removedKind] - removedCount),
+      }));
       setConfirmDeleteAll(false);
       closeHistoryItems();
     } catch (err) {
@@ -1046,6 +1289,10 @@ function ProductsPageContent() {
       setMarketplaceItems((prev) =>
         prev.filter((item) => !(item.id === id && item.kind === viewingHistory.type))
       );
+      setCatalogTotals((prev) => ({
+        ...prev,
+        [viewingHistory.type]: Math.max(0, prev[viewingHistory.type] - 1),
+      }));
       setXlsHistory((prev) =>
         prev.map((h) =>
           h.id === viewingHistory.id
@@ -1680,54 +1927,92 @@ function ProductsPageContent() {
       </div>
 
       {/* Separate sections: Product / Machine / Service */}
-      {filteredItems.length === 0 ? (
-        <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-12 text-center">
-          <Package className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">
-            {marketplaceItems.length === 0 ? "MarketPlace vide" : "Aucun résultat"}
-          </h3>
-          <p className="text-gray-600 mb-6">
-            {marketplaceItems.length === 0
-              ? "Ajoutez des produits, machines ou services pour les voir ici"
-              : "Essayez de modifier vos filtres de recherche"}
-          </p>
-          {marketplaceItems.length === 0 && (
-            <button
-              onClick={() => router.push("/dashboard-supplier/add-product")}
-              className="px-6 py-3 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all transform hover:scale-105 shadow-lg"
-            >
-              Ajouter
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {sectionsToShow.map((kind) => {
-            const sectionItems = filteredItems.filter((item) => item.kind === kind);
-            if (sectionItems.length === 0) return null;
-            return (
-              <section
-                key={kind}
-                className={`bg-white rounded-2xl border-2 ${kindSectionClass(kind)} p-4 sm:p-6 space-y-4`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-                    <span className={`px-3 py-1 rounded-full text-sm ${kindBadgeClass(kind)}`}>
-                      {kindLabel(kind)}
-                    </span>
-                    <span className="text-gray-500 text-base font-medium">
-                      ({sectionItems.length})
-                    </span>
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {sectionItems.map((item) => renderMarketplaceCard(item))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+      {(() => {
+        const canLoadMore =
+          filterKind === "all"
+            ? catalogPaging.product.hasMore ||
+              catalogPaging.machine.hasMore ||
+              catalogPaging.service.hasMore
+            : catalogPaging[filterKind].hasMore;
+
+        if (filteredItems.length === 0 && !canLoadMore) {
+          return (
+            <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-12 text-center">
+              <Package className="w-16 h-16 text-gray-400 mx-auto mb-4" />
+              <h3 className="text-xl font-semibold text-gray-900 mb-2">
+                {kindCounts.all === 0 ? "MarketPlace vide" : "Aucun résultat"}
+              </h3>
+              <p className="text-gray-600 mb-6">
+                {kindCounts.all === 0
+                  ? "Ajoutez des produits, machines ou services pour les voir ici"
+                  : "Essayez de modifier vos filtres de recherche"}
+              </p>
+              {kindCounts.all === 0 && (
+                <button
+                  onClick={() => router.push("/dashboard-supplier/add-product")}
+                  className="px-6 py-3 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all transform hover:scale-105 shadow-lg"
+                >
+                  Ajouter
+                </button>
+              )}
+            </div>
+          );
+        }
+
+        return (
+          <div className="space-y-8">
+            {sectionsToShow.map((kind) => {
+              const sectionItems = filteredItems.filter((item) => item.kind === kind);
+              if (sectionItems.length === 0) return null;
+              return (
+                <section
+                  key={kind}
+                  className={`bg-white rounded-2xl border-2 ${kindSectionClass(kind)} p-4 sm:p-6 space-y-4`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+                      <span className={`px-3 py-1 rounded-full text-sm ${kindBadgeClass(kind)}`}>
+                        {kindLabel(kind)}
+                      </span>
+                      <span className="text-gray-500 text-base font-medium">
+                        ({kindCounts[kind]})
+                      </span>
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                    {sectionItems.map((item) => renderMarketplaceCard(item))}
+                  </div>
+                </section>
+              );
+            })}
+
+            {filteredItems.length === 0 && canLoadMore && (
+              <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-sm text-gray-600">
+                Chargement d&apos;autres éléments pour ce filtre...
+              </div>
+            )}
+
+            <div ref={loadMoreSentinelRef} className="h-8" aria-hidden />
+            {isLoadingMore && (
+              <div className="flex items-center justify-center gap-2 py-4 text-sm text-gray-600">
+                <Loader2 className="w-4 h-4 animate-spin text-green-700" />
+                Chargement des éléments suivants...
+              </div>
+            )}
+            {!isLoadingMore && canLoadMore && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadMoreCatalog()}
+                  className="px-5 py-2.5 rounded-xl border-2 border-green-200 text-green-800 font-semibold hover:bg-green-50 transition-colors"
+                >
+                  Charger plus
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {mounted &&
         viewingHistory &&

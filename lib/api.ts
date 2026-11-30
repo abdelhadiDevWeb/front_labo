@@ -938,6 +938,42 @@ const buildSupplierCatalogQuery = (params?: SupplierCatalogListParams): string =
   return s ? `?${s}` : "";
 };
 
+/** Real owned catalog totals for Marché cards (not affected by list page size). */
+export const getSupplierCatalogCounts = async (): Promise<
+  ApiResponse<{ product: number; machine: number; service: number; all: number }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/catalog-counts`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to fetch catalog counts",
+      };
+    }
+    const data = result.data || {};
+    return {
+      success: true,
+      data: {
+        product: Number(data.product) || 0,
+        machine: Number(data.machine) || 0,
+        service: Number(data.service) || 0,
+        all: Number(data.all) || 0,
+      },
+    };
+  } catch (error) {
+    devError("Get catalog counts error:", error);
+    return {
+      success: false,
+      message: "Network error while fetching catalog counts",
+    };
+  }
+};
+
 // Get supplier products (optional backend search + limit)
 export const getSupplierProducts = async (
   params?: SupplierCatalogListParams
@@ -977,22 +1013,69 @@ export const getSupplierProducts = async (
   }
 };
 
-/** Load every supplier product page (XLS catalogs can exceed the API page size). */
+/** Load every supplier product (bypasses the 100-item page cap). */
 export const getAllSupplierProducts = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ products: Product[]; total: number }>> => {
-  const result = await getSupplierProducts({ ...params, all: true, limit: 10000, cursor: undefined });
-  if (!result.success || !result.data) {
-    return {
-      success: false,
-      message: result.message || "Failed to fetch products",
-    };
+  const allResult = await getSupplierProducts({
+    ...params,
+    all: true,
+    limit: 10000,
+    cursor: undefined,
+  });
+  if (allResult.success && allResult.data) {
+    const products = allResult.data.products || [];
+    const total = allResult.data.total ?? products.length;
+    if (!allResult.data.hasMore && products.length >= total) {
+      return { success: true, data: { products, total } };
+    }
+    if (!allResult.data.hasMore && products.length > 100) {
+      return {
+        success: true,
+        data: { products, total: Math.max(total, products.length) },
+      };
+    }
   }
+
+  const collected: Product[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  let total = 0;
+  let lastError = allResult.message || "Failed to fetch products";
+
+  for (let page = 0; page < 500; page += 1) {
+    const result = await getSupplierProducts({
+      ...params,
+      all: undefined,
+      limit: 100,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (page === 0 && collected.length === 0) {
+        return { success: false, message: result.message || lastError };
+      }
+      break;
+    }
+
+    lastError = result.message || lastError;
+    total = result.data.total ?? total;
+    const batch = result.data.products || [];
+    for (const product of batch) {
+      const id = String(product.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      collected.push(product);
+    }
+
+    if (!result.data.hasMore || !result.data.nextCursor || batch.length === 0) break;
+    cursor = result.data.nextCursor;
+  }
+
   return {
     success: true,
     data: {
-      products: result.data.products || [],
-      total: result.data.total ?? (result.data.products || []).length,
+      products: collected,
+      total: Math.max(total, collected.length),
     },
   };
 };
@@ -1191,18 +1274,65 @@ export const getSupplierMachines = async (
 export const getAllSupplierMachines = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ machines: UniqueDataItem[]; total: number }>> => {
-  const result = await getSupplierMachines({ ...params, all: true, limit: 10000, cursor: undefined });
-  if (!result.success || !result.data) {
-    return {
-      success: false,
-      message: result.message || "Failed to fetch machines",
-    };
+  const allResult = await getSupplierMachines({
+    ...params,
+    all: true,
+    limit: 10000,
+    cursor: undefined,
+  });
+  if (allResult.success && allResult.data) {
+    const machines = allResult.data.machines || [];
+    const total = allResult.data.total ?? machines.length;
+    if (!allResult.data.hasMore && machines.length >= total) {
+      return { success: true, data: { machines, total } };
+    }
+    if (!allResult.data.hasMore && machines.length > 100) {
+      return {
+        success: true,
+        data: { machines, total: Math.max(total, machines.length) },
+      };
+    }
   }
+
+  const collected: UniqueDataItem[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  let total = 0;
+  let lastError = allResult.message || "Failed to fetch machines";
+
+  for (let page = 0; page < 500; page += 1) {
+    const result = await getSupplierMachines({
+      ...params,
+      all: undefined,
+      limit: 100,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (page === 0 && collected.length === 0) {
+        return { success: false, message: result.message || lastError };
+      }
+      break;
+    }
+
+    lastError = result.message || lastError;
+    total = result.data.total ?? total;
+    const batch = result.data.machines || [];
+    for (const machine of batch) {
+      const id = String(machine.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      collected.push(machine);
+    }
+
+    if (!result.data.hasMore || !result.data.nextCursor || batch.length === 0) break;
+    cursor = result.data.nextCursor;
+  }
+
   return {
     success: true,
     data: {
-      machines: result.data.machines || [],
-      total: result.data.total ?? (result.data.machines || []).length,
+      machines: collected,
+      total: Math.max(total, collected.length),
     },
   };
 };
@@ -1276,18 +1406,65 @@ export const getSupplierServices = async (
 export const getAllSupplierServices = async (
   params?: Omit<SupplierCatalogListParams, "cursor">
 ): Promise<ApiResponse<{ services: UniqueDataItem[]; total: number }>> => {
-  const result = await getSupplierServices({ ...params, all: true, limit: 10000, cursor: undefined });
-  if (!result.success || !result.data) {
-    return {
-      success: false,
-      message: result.message || "Failed to fetch services",
-    };
+  const allResult = await getSupplierServices({
+    ...params,
+    all: true,
+    limit: 10000,
+    cursor: undefined,
+  });
+  if (allResult.success && allResult.data) {
+    const services = allResult.data.services || [];
+    const total = allResult.data.total ?? services.length;
+    if (!allResult.data.hasMore && services.length >= total) {
+      return { success: true, data: { services, total } };
+    }
+    if (!allResult.data.hasMore && services.length > 100) {
+      return {
+        success: true,
+        data: { services, total: Math.max(total, services.length) },
+      };
+    }
   }
+
+  const collected: UniqueDataItem[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  let total = 0;
+  let lastError = allResult.message || "Failed to fetch services";
+
+  for (let page = 0; page < 500; page += 1) {
+    const result = await getSupplierServices({
+      ...params,
+      all: undefined,
+      limit: 100,
+      cursor,
+    });
+    if (!result.success || !result.data) {
+      if (page === 0 && collected.length === 0) {
+        return { success: false, message: result.message || lastError };
+      }
+      break;
+    }
+
+    lastError = result.message || lastError;
+    total = result.data.total ?? total;
+    const batch = result.data.services || [];
+    for (const service of batch) {
+      const id = String(service.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      collected.push(service);
+    }
+
+    if (!result.data.hasMore || !result.data.nextCursor || batch.length === 0) break;
+    cursor = result.data.nextCursor;
+  }
+
   return {
     success: true,
     data: {
-      services: result.data.services || [],
-      total: result.data.total ?? (result.data.services || []).length,
+      services: collected,
+      total: Math.max(total, collected.length),
     },
   };
 };
