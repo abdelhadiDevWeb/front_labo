@@ -198,13 +198,11 @@ export default function ProductDetailPage() {
         setUpdateSuccess("Produit mis à jour avec succès");
         setIsEditing(false);
         // Reload product data
-        const reloadResult = await getSupplierProducts();
-        if (reloadResult.success && reloadResult.data) {
-          const updatedProduct = reloadResult.data.products.find((p) => p.id === productId);
-          if (updatedProduct) {
-            setProduct(updatedProduct);
-            setEditFormData(buildEditForm(updatedProduct));
-          }
+        const reloadResult = await getSupplierProductById(productId);
+        if (reloadResult.success && reloadResult.data?.product) {
+          const updatedProduct = reloadResult.data.product;
+          setProduct(updatedProduct);
+          setEditFormData(buildEditForm(updatedProduct));
         }
         scrollPageToTop();
         setTimeout(() => setUpdateSuccess(null), 3000);
@@ -367,13 +365,11 @@ export default function ProductDetailPage() {
             onUpload={async (file) => {
               const result = await updateProduct(product.id, { ficheTechnique: file });
               if (result.success) {
-                const reloadResult = await getSupplierProducts();
-                if (reloadResult.success && reloadResult.data) {
-                  const updated = reloadResult.data.products.find((p) => p.id === productId);
-                  if (updated) {
-                    setProduct(updated);
-                    setEditFormData(buildEditForm(updated));
-                  }
+                const reloadResult = await getSupplierProductById(productId);
+                if (reloadResult.success && reloadResult.data?.product) {
+                  const updated = reloadResult.data.product;
+                  setProduct(updated);
+                  setEditFormData(buildEditForm(updated));
                 }
               }
               return {

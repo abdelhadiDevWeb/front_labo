@@ -958,6 +958,7 @@ export const getSupplierCatalogCounts = async (): Promise<
     const data = result.data || {};
     return {
       success: true,
+      message: result.message || "OK",
       data: {
         product: Number(data.product) || 0,
         machine: Number(data.machine) || 0,
@@ -1027,11 +1028,12 @@ export const getAllSupplierProducts = async (
     const products = allResult.data.products || [];
     const total = allResult.data.total ?? products.length;
     if (!allResult.data.hasMore && products.length >= total) {
-      return { success: true, data: { products, total } };
+      return { success: true, message: "OK", data: { products, total } };
     }
     if (!allResult.data.hasMore && products.length > 100) {
       return {
         success: true,
+        message: "OK",
         data: { products, total: Math.max(total, products.length) },
       };
     }
@@ -1073,6 +1075,7 @@ export const getAllSupplierProducts = async (
 
   return {
     success: true,
+    message: "OK",
     data: {
       products: collected,
       total: Math.max(total, collected.length),
@@ -1098,6 +1101,7 @@ export const getSupplierProductById = async (
     }
     return {
       success: true,
+      message: result.message || "OK",
       data: {
         product: result.data.product,
       },
@@ -1284,11 +1288,12 @@ export const getAllSupplierMachines = async (
     const machines = allResult.data.machines || [];
     const total = allResult.data.total ?? machines.length;
     if (!allResult.data.hasMore && machines.length >= total) {
-      return { success: true, data: { machines, total } };
+      return { success: true, message: "OK", data: { machines, total } };
     }
     if (!allResult.data.hasMore && machines.length > 100) {
       return {
         success: true,
+        message: "OK",
         data: { machines, total: Math.max(total, machines.length) },
       };
     }
@@ -1330,6 +1335,7 @@ export const getAllSupplierMachines = async (
 
   return {
     success: true,
+    message: "OK",
     data: {
       machines: collected,
       total: Math.max(total, collected.length),
@@ -1354,6 +1360,7 @@ export const getSupplierMachineById = async (
     }
     return {
       success: true,
+      message: result.message || "OK",
       data: {
         machine: result.data.machine,
       },
@@ -1416,11 +1423,12 @@ export const getAllSupplierServices = async (
     const services = allResult.data.services || [];
     const total = allResult.data.total ?? services.length;
     if (!allResult.data.hasMore && services.length >= total) {
-      return { success: true, data: { services, total } };
+      return { success: true, message: "OK", data: { services, total } };
     }
     if (!allResult.data.hasMore && services.length > 100) {
       return {
         success: true,
+        message: "OK",
         data: { services, total: Math.max(total, services.length) },
       };
     }
@@ -1462,6 +1470,7 @@ export const getAllSupplierServices = async (
 
   return {
     success: true,
+    message: "OK",
     data: {
       services: collected,
       total: Math.max(total, collected.length),
@@ -1486,6 +1495,7 @@ export const getSupplierServiceById = async (
     }
     return {
       success: true,
+      message: result.message || "OK",
       data: {
         service: result.data.service,
       },
