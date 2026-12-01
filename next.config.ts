@@ -182,7 +182,9 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       {
         key: "Permissions-Policy",
-        value: "camera=(self), microphone=(self), geolocation=(self)",
+        // Required for WebRTC calls. Never use camera=() / microphone=() — that blocks getUserMedia.
+        value:
+          "camera=(self), microphone=(self), display-capture=(self), geolocation=(self)",
       },
       {
         key: "Content-Security-Policy",

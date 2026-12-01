@@ -54,6 +54,13 @@ export function middleware(request: NextRequest) {
 
   const response = NextResponse.next();
 
+  // Required for in-app WebRTC calls (must allow mic/camera on this origin).
+  // Empty allow-lists like camera=() permanently block getUserMedia.
+  response.headers.set(
+    "Permissions-Policy",
+    "camera=(self), microphone=(self), display-capture=(self), geolocation=(self)"
+  );
+
   if (matchesPrefix(pathname, NOINDEX_PREFIXES)) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
   }
@@ -71,6 +78,15 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/dashboard-supplier/:path*",
+    "/home",
+    "/home/:path*",
+    "/products",
+    "/products/:path*",
+    "/machines",
+    "/machines/:path*",
+    "/services",
+    "/services/:path*",
+    "/supplier/:path*",
     "/suppliers",
     "/suppliers/:path*",
     "/favorable",
@@ -83,6 +99,14 @@ export const config = {
     "/statistics/:path*",
     "/profile",
     "/profile/:path*",
+    "/live",
+    "/live/:path*",
+    "/allthings",
+    "/allthings/:path*",
+    "/categories",
+    "/categories/:path*",
+    "/contact",
+    "/contact/:path*",
     "/client/:path*",
     "/supplier/choose-subscription",
     "/supplier/choose-subscription/:path*",
