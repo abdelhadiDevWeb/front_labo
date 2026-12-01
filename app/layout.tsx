@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/contexts/CartContext";
-import { CallProvider } from "@/contexts/CallContext";
+import CallProviderGate from "@/components/CallProviderGate";
 import ChunkLoadRecovery from "@/components/ChunkLoadRecovery";
 import LabBottomNav from "@/components/LabBottomNav";
 import SessionGuard from "@/components/SessionGuard";
@@ -13,6 +13,9 @@ import {
   SITE_TAGLINE,
   getSiteUrl,
 } from "@/lib/seo";
+
+/** Runs before any app chunk — recovers when `app/layout.js` itself fails to load. */
+const CHUNK_RECOVERY_SCRIPT = `(function(){var k="ml_chunk_reload";function bad(m){return /ChunkLoadError|Loading chunk .+ failed|timeout:.*\\/_next\\/static|Failed to fetch dynamically imported module/i.test(String(m||""));}function go(m){if(!bad(m))return;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,"1");}catch(e){}var u=new URL(location.href);u.searchParams.set("_chunk",String(Date.now()));location.replace(u.toString());}addEventListener("error",function(e){go(e&&(e.message||(e.error&&e.error.message)));},true);addEventListener("unhandledrejection",function(e){var r=e&&e.reason;go(r&&(r.message||r));});})();`;
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -158,6 +161,9 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
       >
         <script
+          dangerouslySetInnerHTML={{ __html: CHUNK_RECOVERY_SCRIPT }}
+        />
+        <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify(organizationJsonLd),
@@ -170,13 +176,13 @@ export default function RootLayout({
           }}
         />
         <CartProvider>
-          <CallProvider>
+          <CallProviderGate>
             <ChunkLoadRecovery />
             <SessionGuard />
             <NavigationTracker />
             {children}
             <LabBottomNav />
-          </CallProvider>
+          </CallProviderGate>
         </CartProvider>
       </body>
     </html>

@@ -6,6 +6,29 @@ export type IceConfig = {
   iceTransportPolicy: RTCIceTransportPolicy;
 };
 
+export type CallPeerDto = {
+  id: string;
+  name: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  role: "client" | "supplier";
+};
+
+export type CallInviteDto = {
+  callId: string;
+  media: "audio" | "video";
+  caller: CallPeerDto;
+  callee: CallPeerDto;
+};
+
+type CallApiResult<T> = {
+  success: boolean;
+  message?: string;
+  code?: string;
+  data?: T;
+};
+
 let cachedIce: { at: number; value: IceConfig } | null = null;
 const ICE_CACHE_MS = 5 * 60_000;
 
@@ -17,6 +40,30 @@ const FALLBACK_ICE: IceConfig = {
     { urls: "stun:stun.cloudflare.com:3478" },
   ],
   iceTransportPolicy: "all",
+};
+
+const postCall = async <T>(
+  path: string,
+  body: Record<string, unknown>
+): Promise<CallApiResult<T>> => {
+  try {
+    const response = await apiFetch(`${getApiUrl()}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = (await response.json().catch(() => ({}))) as CallApiResult<T>;
+    if (!response.ok) {
+      return {
+        success: false,
+        message: json.message || "Action d'appel échouée",
+        code: json.code,
+      };
+    }
+    return json;
+  } catch {
+    return { success: false, message: "Erreur réseau" };
+  }
 };
 
 export const fetchIceConfig = async (): Promise<IceConfig> => {
@@ -43,3 +90,15 @@ export const fetchIceConfig = async (): Promise<IceConfig> => {
     return FALLBACK_ICE;
   }
 };
+
+export const inviteCallHttp = (calleeId: string, media: "audio" | "video") =>
+  postCall<CallInviteDto>("/calls/invite", { calleeId, media });
+
+export const acceptCallHttp = (callId: string) =>
+  postCall<{ callId: string; media: string }>("/calls/accept", { callId });
+
+export const rejectCallHttp = (callId: string) =>
+  postCall<unknown>("/calls/reject", { callId });
+
+export const hangupCallHttp = (callId: string) =>
+  postCall<unknown>("/calls/hangup", { callId });

@@ -12,6 +12,7 @@ import {
   getChatMessages,
   listConversations,
   markConversationRead,
+  sendChatMessage,
   type ChatConversation,
   type ChatMessage,
 } from "@/lib/api";
@@ -323,55 +324,46 @@ export default function ChatWorkspace({
     setDraft("");
     setSending(true);
 
-    const ok = emitRealtime(
-      "chat:send",
-      { conversationId: selectedId, text, clientMessageId },
-      (result: { ok?: boolean; message?: ChatMessage; error?: string }) => {
-        setSending(false);
-        if (!result?.ok || !result.message) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.clientMessageId === clientMessageId
-                ? { ...m, pending: false, failed: true }
-                : m
-            )
-          );
-          return;
-        }
+    void (async () => {
+      // HTTP send is reliable through /api even when Socket.IO proxy/acks fail.
+      // Backend still emits `chat:message` over the socket to the peer.
+      const result = await sendChatMessage(selectedId, { text, clientMessageId });
+
+      setSending(false);
+      if (!result.success || !result.data?.message) {
         setMessages((prev) =>
           prev.map((m) =>
             m.clientMessageId === clientMessageId
-              ? { ...result.message!, pending: false }
+              ? { ...m, pending: false, failed: true }
               : m
           )
         );
-        setConversations((prev) => {
-          const idx = prev.findIndex((c) => c.id === selectedId);
-          if (idx === -1) return prev;
-          const next = [...prev];
-          const row = { ...next[idx] };
-          row.lastMessage = {
-            text: result.message!.text,
-            senderId: result.message!.senderId,
-            at: result.message!.createdAt,
-          };
-          next.splice(idx, 1);
-          next.unshift(row);
-          return next;
-        });
+        return;
       }
-    );
 
-    if (!ok) {
-      setSending(false);
+      const saved = result.data.message;
       setMessages((prev) =>
         prev.map((m) =>
           m.clientMessageId === clientMessageId
-            ? { ...m, pending: false, failed: true }
+            ? { ...saved, pending: false }
             : m
         )
       );
-    }
+      setConversations((prev) => {
+        const idx = prev.findIndex((c) => c.id === selectedId);
+        if (idx === -1) return prev;
+        const next = [...prev];
+        const row = { ...next[idx] };
+        row.lastMessage = {
+          text: saved.text,
+          senderId: saved.senderId,
+          at: saved.createdAt,
+        };
+        next.splice(idx, 1);
+        next.unshift(row);
+        return next;
+      });
+    })();
   };
 
   let lastDay = "";
