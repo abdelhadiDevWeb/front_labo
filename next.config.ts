@@ -104,10 +104,10 @@ const buildContentSecurityPolicy = (frameAncestors = "'none'"): string => {
   frameSrc.add("http://pay.chargily.dz");
   frameSrc.add("https://test.pay.chargily.net");
 
-  if (isDev) {
-    connectSrc.add("ws:");
-    connectSrc.add("wss:");
-  }
+  // Same-origin and proxied Socket.IO (calls + chat). Required in production too.
+  connectSrc.add("ws:");
+  connectSrc.add("wss:");
+  connectSrc.add("'self'");
 
   const directives = [
     "default-src 'self'",
@@ -140,6 +140,15 @@ const nextConfig: NextConfig = {
     middlewareClientMaxBodySize: "50mb",
     optimizePackageImports: ["lucide-react", "@react-google-maps/api"],
   },
+  webpack: (config, { dev }) => {
+    // Dev compiles layout on demand; default chunkLoadTimeout (120s) can still
+    // fail under load when the root chunk previously pulled Socket.IO/WebRTC.
+    if (dev) {
+      config.output = config.output ?? {};
+      config.output.chunkLoadTimeout = 300_000;
+    }
+    return config;
+  },
   async rewrites() {
     const rawBackend =
       process.env.API_INTERNAL_URL?.trim() ||
@@ -168,7 +177,16 @@ const nextConfig: NextConfig = {
       );
     }
 
+    // Engine.IO hits `/socket.io/?EIO=…` (no extra path). `:path*` alone can miss that.
     return [
+      {
+        source: "/socket.io",
+        destination: `${backendBase}/socket.io`,
+      },
+      {
+        source: "/socket.io/",
+        destination: `${backendBase}/socket.io/`,
+      },
       {
         source: "/socket.io/:path*",
         destination: `${backendBase}/socket.io/:path*`,

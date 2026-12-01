@@ -5,35 +5,48 @@ import { useEffect } from "react";
 const RELOAD_KEY = "ml_chunk_reload";
 
 const isChunkLoadFailure = (message: string): boolean =>
-  /ChunkLoadError|Loading chunk \d+ failed|Failed to fetch dynamically imported module/i.test(
+  /ChunkLoadError|Loading chunk .+ failed|timeout:.*\/_next\/static|Failed to fetch dynamically imported module/i.test(
     message
   );
 
 /**
- * After a new deploy, cached HTML may reference old hashed chunks (404).
- * One automatic reload usually fixes it on Hostinger.
+ * After a new deploy / HMR, cached HTML may reference missing chunks.
+ * One automatic reload usually clears it (inline script in layout covers
+ * the case where this component never mounts because layout.js itself failed).
  */
 export default function ChunkLoadRecovery() {
   useEffect(() => {
+    try {
+      sessionStorage.removeItem(RELOAD_KEY);
+    } catch {
+      /* ignore */
+    }
+
     const tryReload = (message: string) => {
       if (!isChunkLoadFailure(message)) return;
-      if (sessionStorage.getItem(RELOAD_KEY)) return;
-      sessionStorage.setItem(RELOAD_KEY, "1");
-      window.location.reload();
+      try {
+        if (sessionStorage.getItem(RELOAD_KEY)) return;
+        sessionStorage.setItem(RELOAD_KEY, "1");
+      } catch {
+        /* private mode */
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set("_chunk", String(Date.now()));
+      window.location.replace(url.toString());
     };
 
     const onError = (event: ErrorEvent) => {
-      tryReload(event.message || "");
+      tryReload(event.message || String(event.error || ""));
     };
 
     const onRejection = (event: PromiseRejectionEvent) => {
       const reason = event.reason;
       const message =
         reason instanceof Error
-          ? reason.message
+          ? `${reason.name} ${reason.message}`
           : typeof reason === "string"
             ? reason
-            : "";
+            : String(reason || "");
       tryReload(message);
     };
 

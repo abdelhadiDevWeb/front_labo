@@ -403,7 +403,10 @@ export default function HomePage() {
       if (cancelled) return;
       socket = io(getBaseUrl(), {
         withCredentials: true,
-        transports: ["websocket", "polling"],
+        path: "/socket.io",
+        // Polling first — Next rewrites often drop WebSocket upgrades.
+        transports: ["polling", "websocket"],
+        upgrade: true,
       }) as unknown as { disconnect: () => void; on: (...args: unknown[]) => void };
 
       socket.on("orderStatusUpdate", async (data: {

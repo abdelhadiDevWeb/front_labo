@@ -13,11 +13,16 @@ import {
 import { getSessionRole } from "@/lib/api";
 import {
   emitRealtime,
-  emitRealtimeAck,
   subscribeRealtime,
   waitForRealtime,
 } from "@/lib/realtime";
-import { fetchIceConfig } from "@/lib/call-api";
+import {
+  acceptCallHttp,
+  fetchIceConfig,
+  hangupCallHttp,
+  inviteCallHttp,
+  rejectCallHttp,
+} from "@/lib/call-api";
 import {
   attachLocalTracks,
   createPeerConnection,
@@ -176,6 +181,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           }
           if (state === "failed" && callIdRef.current === activeCallId) {
             emitRealtime("call:hangup", { callId: activeCallId });
+            void hangupCallHttp(activeCallId);
             resetCallState("Connexion média interrompue");
           }
         },
@@ -252,7 +258,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const socketReady = await waitForRealtime(10000);
+      // Socket must be up so the callee receives call:incoming + later SDP/ICE.
+      const socketReady = await waitForRealtime(15000);
       if (!socketReady) {
         setError("Connexion temps réel indisponible. Rechargez la page.");
         return;
@@ -289,18 +296,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const result = await emitRealtimeAck<{
-        success: boolean;
-        message?: string;
-        code?: string;
-        data?: InvitePayload;
-      }>("call:invite", { calleeId, media: mediaToUse });
+      // HTTP invite is reliable through /api; server still emits socket events.
+      const result = await inviteCallHttp(calleeId, mediaToUse);
 
-      if (!result) {
-        cleanupMedia();
-        setError("Pas de réponse du serveur d'appel. Réessayez.");
-        return;
-      }
       if (!result.success || !result.data) {
         cleanupMedia();
         setError(
@@ -326,7 +324,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (phaseRef.current !== "incoming" || !callIdRef.current) return;
     setError(null);
 
-    const socketReady = await waitForRealtime(8000);
+    const socketReady = await waitForRealtime(15000);
     if (!socketReady) {
       setError("Connexion temps réel indisponible. Réessayez.");
       return;
@@ -346,16 +344,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const result = await emitRealtimeAck<{
-        success: boolean;
-        message?: string;
-      }>("call:accept", { callId: callIdRef.current });
+      const result = await acceptCallHttp(callIdRef.current);
 
-      if (!result?.success) {
+      if (!result.success) {
         stopMediaStream(stream);
         localRef.current = null;
         setLocalStream(null);
-        resetCallState(result?.message || "Impossible d'accepter l'appel");
+        resetCallState(result.message || "Impossible d'accepter l'appel");
         return;
       }
 
@@ -370,25 +365,27 @@ export function CallProvider({ children }: { children: ReactNode }) {
         err instanceof DOMException && err.name === "NotAllowedError"
           ? "Autorisez le micro/caméra dans la fenêtre du navigateur."
           : "Impossible d'accéder au micro/caméra";
-      emitRealtime("call:hangup", { callId: callIdRef.current });
+      const callId = callIdRef.current;
+      if (callId) {
+        emitRealtime("call:hangup", { callId });
+        void hangupCallHttp(callId);
+      }
       resetCallState(message);
     }
   }, [ensurePeerConnection, prepareLocalMedia, resetCallState]);
 
   const rejectCall = useCallback(() => {
-    if (!callIdRef.current) {
-      resetCallState();
-      return;
-    }
-    emitRealtime("call:reject", { callId: callIdRef.current });
+    const callId = callIdRef.current;
     resetCallState();
+    if (!callId) return;
+    void rejectCallHttp(callId);
   }, [resetCallState]);
 
   const hangup = useCallback(() => {
-    if (callIdRef.current) {
-      emitRealtime("call:hangup", { callId: callIdRef.current });
-    }
+    const callId = callIdRef.current;
     resetCallState();
+    if (!callId) return;
+    void hangupCallHttp(callId);
   }, [resetCallState]);
 
   const toggleMute = useCallback(() => {

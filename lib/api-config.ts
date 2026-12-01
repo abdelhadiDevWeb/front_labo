@@ -51,12 +51,12 @@ export const getApiUrl = (): string => {
   return getServerApiUrl();
 };
 
-/** Socket.io / media base — same-origin in production (socket rewrite). */
+/**
+ * Socket.io / media base — always same-origin in the browser.
+ * Next rewrites `/socket.io` → Express so `ml_auth` cookies attach (direct :8000 would not).
+ */
 export const getBaseUrl = (): string => {
   if (typeof window !== "undefined") {
-    if (isDev) {
-      return "http://localhost:8000";
-    }
     return window.location.origin;
   }
   return getServerBaseUrl();

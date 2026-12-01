@@ -1917,6 +1917,37 @@ export const getChatMessages = async (
   }
 };
 
+/** Reliable send via HTTP (Socket.IO still fans out to the peer in realtime). */
+export const sendChatMessage = async (
+  conversationId: string,
+  payload: { text: string; clientMessageId?: string }
+): Promise<ApiResponse<{ message: ChatMessage }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/chats/${conversationId}/messages`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible d'envoyer le message",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Send chat message error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
 export const markConversationRead = async (
   conversationId: string
 ): Promise<ApiResponse<{ unread: number }>> => {
