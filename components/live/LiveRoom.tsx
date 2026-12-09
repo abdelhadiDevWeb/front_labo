@@ -15,6 +15,8 @@ import {
   type RemoteTrackPublication,
   type RemoteParticipant,
   type LocalTrackPublication,
+  type TrackPublication,
+  type Participant,
 } from "livekit-client";
 import {
   AlertTriangle,
@@ -169,17 +171,13 @@ export default function LiveRoom({
       if (track.kind === Track.Kind.Video) syncHostVideoState(room);
     };
 
-    const onTrackMuted = (
-      pub: RemoteTrackPublication | LocalTrackPublication
-    ) => {
+    const onTrackMuted = (pub: TrackPublication, _participant: Participant) => {
       if (pub.kind === Track.Kind.Video && role === "viewer") {
         syncHostVideoState(room);
       }
     };
 
-    const onTrackUnmuted = (
-      pub: RemoteTrackPublication | LocalTrackPublication
-    ) => {
+    const onTrackUnmuted = (pub: TrackPublication, _participant: Participant) => {
       if (pub.kind === Track.Kind.Video && role === "viewer") {
         if (pub.track) attachRemoteVideo(pub.track as RemoteTrack);
         syncHostVideoState(room);

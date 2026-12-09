@@ -44,6 +44,7 @@ import { revealCatalogFilters } from "@/lib/catalog-filters";
 import { inStockFirst, isOutOfStock } from "@/lib/stock-order";
 import FamilleFilterInput from "@/components/FamilleFilterInput";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
 import PreReserveButton from "@/components/PreReserveButton";
 import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
 import AskMachinePriceButton from "@/components/AskMachinePriceButton";
@@ -63,6 +64,7 @@ type UnifiedItem = {
   deliveryTime?: string;
   price: number;
   quantity: number;
+  maxOrderQty?: number | null;
   images: string[];
   supplier?: PublicCatalogItem["supplier"];
   wilaya?: string | null;
@@ -97,6 +99,7 @@ const productToUnified = (p: PublicProduct): UnifiedItem => ({
   deliveryTime: p.deliveryTime,
   price: p.price,
   quantity: p.quantity,
+  maxOrderQty: p.maxOrderQty ?? null,
   images: p.images || [],
   supplier: p.supplier,
   wilaya: p.wilaya,
@@ -120,6 +123,7 @@ const catalogToUnified = (
   deliveryTime: item.deliveryTime,
   price: item.price,
   quantity: item.quantity,
+  maxOrderQty: item.maxOrderQty ?? null,
   images: item.images || [],
   supplier: item.supplier,
   wilaya: item.wilaya,
@@ -786,7 +790,6 @@ export default function AllThingsPage() {
                         >
                           {KIND_LABEL[item.kind]}
                         </span>
-                        {item.recommended && (
                         <div className="absolute top-3 left-3 flex flex-col gap-1">
                           {item.recommended && <RecommendedBadge />}
                           {item.kind !== "service" && (
@@ -797,6 +800,7 @@ export default function AllThingsPage() {
                             />
                           )}
                         </div>
+                      </div>
                       <div className="p-4 space-y-2 flex-1 flex flex-col">
                         <h3 className="font-bold text-gray-900 line-clamp-2 group-hover:text-blue-600">
                           {item.name}
@@ -912,7 +916,6 @@ export default function AllThingsPage() {
                             </Link>
                           )}
                         </div>
-                      </div>
                         {item.kind === "machine" && item.supplier?.id ? (
                           <AskMachinePriceButton
                             supplierId={item.supplier.id}
@@ -929,6 +932,7 @@ export default function AllThingsPage() {
                             className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-violet-600 bg-white py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
                           />
                         ) : null}
+                      </div>
                     </div>
                   );
                 })}

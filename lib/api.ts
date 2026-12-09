@@ -2803,6 +2803,8 @@ export interface PublicProduct {
   latitude?: number | null;
   longitude?: number | null;
   recommended?: boolean;
+  /** Supplier max qty per lab commande; null = no extra limit */
+  maxOrderQty?: number | null;
   supplier: {
     id: string;
     name: string;
@@ -2815,9 +2817,9 @@ export interface PublicProduct {
     coversAllWilayas?: boolean;
     deliveryNoteAll?: string;
     deliveryByWilaya?: Record<string, string>;
+    usesFacturation?: boolean;
   } | null;
   createdAt?: string;
-    usesFacturation?: boolean;
   updatedAt?: string;
 }
 
@@ -3219,9 +3221,9 @@ export interface PublicCatalogItem {
     coversAllWilayas?: boolean;
     deliveryNoteAll?: string;
     deliveryByWilaya?: Record<string, string>;
+    usesFacturation?: boolean;
   } | null;
   createdAt?: string;
-    usesFacturation?: boolean;
   updatedAt?: string;
 }
 
