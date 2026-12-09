@@ -19,19 +19,31 @@ import {
   AlertTriangle,
   CreditCard,
   ExternalLink,
+  User,
 } from "lucide-react";
-import { apiFetch, checkAuthSession, getPaymentsByCommandes, Payment } from "@/lib/api";
+import {
+  apiFetch,
+  checkAuthSession,
+  getPaymentsByCommandes,
+  getProfile,
+  Payment,
+  type ClientData,
+} from "@/lib/api";
 import { printInvoiceSafely } from "@/lib/invoice-print";
+import { printDeliveryNoteSafely } from "@/lib/delivery-note-print";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import ExpandableValue from "@/components/ExpandableValue";
+import LoyalClientBadge from "@/components/LoyalClientBadge";
 import { getApiUrl } from "@/lib/api-config";
 import { getMediaUrl } from "@/lib/media-url";
 interface OrderProduct {
+  _id?: string;
   productId: string;
   name: string;
   price: number;
   quantity: number;
   itemType?: "product" | "machine";
+  lineStatus?: "pending" | "accepted" | "rejected";
   promotionId?: string | null;
   normalPrice?: number | null;
   isFreeGift?: boolean;
@@ -47,11 +59,14 @@ interface Order {
     lastName: string;
     email: string;
     phone?: string;
+    profileImage?: string | null;
   } | null;
   idSupplier: string;
   status: "en attente" | "refusée" | "en cours" | "on route" | "arrived";
   source?: "cart" | "promotion" | "group_sell";
   groupSelleId?: string | null;
+  /** Buyer lab is marked loyal by this supplier */
+  isLoyalBuyer?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -101,6 +116,13 @@ export default function SupplierOrdersPage() {
   const [isMounted, setIsMounted] = useState(false);
   const [recentPaymentOrderIds, setRecentPaymentOrderIds] = useState<Set<string>>(new Set());
   const [stockProblem, setStockProblem] = useState<StockProblem | null>(null);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<
+    Array<{ lineId: string; quantity: number; remove: boolean; name: string }>
+  >([]);
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+  const [lineBusyKey, setLineBusyKey] = useState<string | null>(null);
+  const [supplierProfile, setSupplierProfile] = useState<ClientData | null>(null);
 
   // Memoize modal states to ensure consistent dependency array
   const modalStates = useMemo(() => ({
@@ -121,6 +143,9 @@ export default function SupplierOrdersPage() {
 
   useEffect(() => {
     loadOrders();
+    void getProfile().then((res) => {
+      if (res.success && res.data) setSupplierProfile(res.data);
+    });
   }, []);
 
   useEffect(() => {
@@ -313,6 +338,78 @@ export default function SupplierOrdersPage() {
     printInvoiceSafely(order);
   };
 
+  const allLinesConfirmed = (order: Order) =>
+    order.products.length > 0 &&
+    order.products.every((p) => lineStatusOf(p) !== "pending") &&
+    order.products.some((p) => lineStatusOf(p) === "accepted");
+
+  const supplierPrintInfo = () => {
+    if (!supplierProfile) return undefined;
+    const name =
+      `${supplierProfile.firstName || ""} ${supplierProfile.lastName || ""}`.trim() ||
+      undefined;
+    return {
+      name,
+      email: supplierProfile.email,
+      phone: supplierProfile.phone,
+      address:
+        supplierProfile.address ||
+        [supplierProfile.wilaya, supplierProfile.commune]
+          .filter(Boolean)
+          .join(" · "),
+    };
+  };
+
+  const handlePrintDeliveryNote = (order: Order) => {
+    printDeliveryNoteSafely(order, supplierPrintInfo());
+  };
+
+  const confirmGlobalOrder = async (order: Order) => {
+    if (!allLinesConfirmed(order)) {
+      alert("Acceptez ou refusez tous les articles avant de confirmer.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Confirmer la commande globale ? Elle passera « en route » et le bon de livraison s'ouvrira pour impression."
+      )
+    ) {
+      return;
+    }
+    try {
+      setUpdatingStatus(order._id);
+      const API_BASE_URL = getApiUrl();
+      const response = await apiFetch(
+        `${API_BASE_URL}/commandes/${order._id}/status`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "on route" }),
+        }
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        alert(result.message || "Confirmation impossible");
+        return;
+      }
+      await loadOrders();
+      const payment = payments[order._id];
+      if (payment) {
+        setAlertPayment(payment);
+        setShowPaymentAlert(true);
+      }
+      const fresh = (result.data as Order) || {
+        ...order,
+        status: "on route" as const,
+      };
+      printDeliveryNoteSafely(fresh, supplierPrintInfo());
+    } catch {
+      alert("Une erreur est survenue");
+    } finally {
+      setUpdatingStatus(null);
+    }
+  };
+
   const getStatusIcon = (status: string) => {
     switch (status) {
       case "en attente":
@@ -353,11 +450,16 @@ export default function SupplierOrdersPage() {
     );
   };
 
+  const lineStatusOf = (p: OrderProduct) =>
+    p.lineStatus === "accepted" || p.lineStatus === "rejected"
+      ? p.lineStatus
+      : "pending";
+
   const respondToPendingOrder = async (orderId: string, action: "accept" | "reject") => {
     const confirmMsg =
       action === "accept"
-        ? "Accepter cette réserve ? Le stock sera déduit."
-        : "Refuser cette réserve ? Le client sera notifié.";
+        ? "Accepter tous les articles encore en attente ? Le stock sera déduit."
+        : "Refuser tous les articles encore en attente ? Le client sera notifié.";
     if (!window.confirm(confirmMsg)) return;
 
     try {
@@ -393,6 +495,111 @@ export default function SupplierOrdersPage() {
       alert("Une erreur est survenue");
     } finally {
       setUpdatingStatus(null);
+    }
+  };
+
+  const respondToLine = async (
+    orderId: string,
+    lineId: string,
+    action: "accept" | "reject"
+  ) => {
+    if (!lineId) {
+      alert("Identifiant d'article manquant — rechargez la page.");
+      return;
+    }
+    const confirmMsg =
+      action === "accept"
+        ? "Accepter cet article ? Le stock sera déduit."
+        : "Refuser cet article ? Le laboratoire sera notifié.";
+    if (!window.confirm(confirmMsg)) return;
+
+    const busy = `${orderId}:${lineId}:${action}`;
+    try {
+      setLineBusyKey(busy);
+      const API_BASE_URL = getApiUrl();
+      const response = await apiFetch(
+        `${API_BASE_URL}/commandes/${orderId}/lines/${lineId}/${action}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const issues: StockProblemItem[] = Array.isArray(result.stockIssues)
+          ? result.stockIssues
+          : [];
+        if (action === "accept" && (issues.length > 0 || result.code === "INSUFFICIENT_STOCK")) {
+          setStockProblem({
+            kind: "insufficient",
+            message: result.message,
+            items: issues,
+          });
+        } else {
+          alert(result.message || "Action impossible");
+        }
+        return;
+      }
+      if (
+        action === "accept" &&
+        Array.isArray(result.lowStockAlerts) &&
+        result.lowStockAlerts.length > 0
+      ) {
+        setStockProblem({ kind: "low", items: result.lowStockAlerts });
+      }
+      await loadOrders();
+    } catch {
+      alert("Une erreur est survenue");
+    } finally {
+      setLineBusyKey(null);
+    }
+  };
+
+  const startEditOrder = (order: Order) => {
+    setEditingOrderId(order._id);
+    setEditDraft(
+      order.products.map((p, idx) => ({
+        lineId: p._id || String(idx),
+        quantity: p.quantity,
+        remove: false,
+        name: p.name,
+      }))
+    );
+  };
+
+  const saveEditedOrder = async (orderId: string) => {
+    if (editDraft.length === 0) return;
+    const kept = editDraft.filter((d) => !d.remove);
+    if (kept.length === 0) {
+      alert("Gardez au moins un article dans la réserve.");
+      return;
+    }
+    try {
+      setSavingOrderId(orderId);
+      const API_BASE_URL = getApiUrl();
+      const response = await apiFetch(`${API_BASE_URL}/commandes/${orderId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          products: editDraft.map((d) => ({
+            lineId: d.lineId,
+            quantity: d.quantity,
+            remove: d.remove,
+          })),
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        alert(result.message || "Mise à jour impossible");
+        return;
+      }
+      setEditingOrderId(null);
+      setEditDraft([]);
+      await loadOrders();
+    } catch {
+      alert("Une erreur est survenue");
+    } finally {
+      setSavingOrderId(null);
     }
   };
 
@@ -532,6 +739,7 @@ export default function SupplierOrdersPage() {
                           Réserve #{order._id.slice(-8).toUpperCase()}
                         </h3>
                         {getStatusBadge(order.status)}
+                        {order.isLoyalBuyer ? <LoyalClientBadge compact /> : null}
                         {(order.source === "group_sell" || !!order.groupSelleId) && (
                           <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800 border border-green-200">
                             Depuis annonce (vente groupée)
@@ -545,7 +753,21 @@ export default function SupplierOrdersPage() {
                       </div>
                       {order.idBuyer ? (
                         <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-1 text-sm text-gray-600 min-w-0">
+                          <div className="flex items-center gap-2 text-sm text-gray-600 min-w-0 flex-wrap">
+                            <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-blue-100 ring-1 ring-blue-200">
+                              {order.idBuyer.profileImage ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={getMediaUrl(order.idBuyer.profileImage) || ""}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-full w-full items-center justify-center text-blue-700">
+                                  <User className="h-4 w-4" />
+                                </span>
+                              )}
+                            </span>
                             <span className="shrink-0">Client:</span>
                             <ExpandableValue
                               value={`${order.idBuyer.firstName} ${order.idBuyer.lastName}`}
@@ -554,6 +776,7 @@ export default function SupplierOrdersPage() {
                               className="min-w-0"
                               valueClassName="text-sm text-gray-600"
                             />
+                            {order.isLoyalBuyer ? <LoyalClientBadge compact /> : null}
                           </div>
                           <div className="flex items-center gap-1 text-sm text-gray-600 min-w-0">
                             <span className="shrink-0">Email:</span>
@@ -599,51 +822,221 @@ export default function SupplierOrdersPage() {
                   </div>
 
                   <div className="mb-4">
-                    <h4 className="font-semibold text-gray-900 mb-2">Articles:</h4>
-                    <div className="space-y-2">
-                      {order.products.map((product, index) => (
-                        <div
-                          key={index}
-                          className="flex items-center justify-between gap-3 p-3 bg-gray-50 rounded-lg"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                              <ExpandableValue
-                                value={product.name}
-                                title="Article"
-                                maxLength={32}
-                                className="min-w-0"
-                                valueClassName="font-medium text-gray-900"
-                              />
-                              {product.itemType === "machine" && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
-                                  Machine
-                                </span>
-                              )}
-                              {product.isFreeGift ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
-                                  Offert (promotion)
-                                </span>
-                              ) : product.promotionId ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-700">
-                                  Prix promo
-                                </span>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-semibold text-gray-900">Articles:</h4>
+                      {(order.status === "en attente" || order.status === "en cours") && (
+                        editingOrderId === order._id ? (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void saveEditedOrder(order._id)}
+                              disabled={savingOrderId === order._id}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+                            >
+                              {savingOrderId === order._id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : null}
-                            </div>
-                            <p className="text-sm text-gray-600">
-                              {product.price.toFixed(2)} DA × {product.quantity}
-                              {typeof product.normalPrice === "number" && product.normalPrice > product.price && (
-                                <span className="ml-2 text-xs text-gray-400 line-through">
-                                  {product.normalPrice.toFixed(2)} DA
-                                </span>
-                              )}
-                            </p>
+                              Enregistrer &amp; notifier
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingOrderId(null);
+                                setEditDraft([]);
+                              }}
+                              className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200"
+                            >
+                              Annuler
+                            </button>
                           </div>
-                          <p className="font-semibold text-gray-900">
-                            {(product.price * product.quantity).toFixed(2)} DA
-                          </p>
-                        </div>
-                      ))}
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startEditOrder(order)}
+                            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-green-600 hover:text-green-800"
+                          >
+                            Modifier la réserve
+                          </button>
+                        )
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {order.products.map((product, index) => {
+                        const lineId = product._id || "";
+                        const status = lineStatusOf(product);
+                        const draft = editDraft.find((d) => d.lineId === lineId);
+                        const isEditing =
+                          editingOrderId === order._id && Boolean(draft);
+                        const acceptBusy =
+                          lineBusyKey === `${order._id}:${lineId}:accept`;
+                        const rejectBusy =
+                          lineBusyKey === `${order._id}:${lineId}:reject`;
+
+                        return (
+                          <div
+                            key={lineId || index}
+                            className={`rounded-lg p-3 ${
+                              status === "rejected"
+                                ? "bg-red-50 border border-red-100"
+                                : status === "accepted"
+                                  ? "bg-green-50 border border-green-100"
+                                  : "bg-gray-50"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                  <ExpandableValue
+                                    value={product.name}
+                                    title="Article"
+                                    maxLength={32}
+                                    className="min-w-0"
+                                    valueClassName="font-medium text-gray-900"
+                                  />
+                                  {product.itemType === "machine" && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
+                                      Machine
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                      status === "accepted"
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : status === "rejected"
+                                          ? "bg-red-100 text-red-700"
+                                          : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    {status === "accepted"
+                                      ? "Accepté"
+                                      : status === "rejected"
+                                        ? "Refusé"
+                                        : "En attente"}
+                                  </span>
+                                  {product.isFreeGift ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700">
+                                      Offert (promotion)
+                                    </span>
+                                  ) : product.promotionId ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-700">
+                                      Prix promo
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {isEditing && draft && status !== "accepted" ? (
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <label className="text-xs text-gray-600">Qté</label>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      disabled={draft.remove}
+                                      value={draft.quantity}
+                                      onChange={(e) => {
+                                        const q = Math.max(
+                                          1,
+                                          Math.floor(Number(e.target.value) || 1)
+                                        );
+                                        setEditDraft((prev) =>
+                                          prev.map((d) =>
+                                            d.lineId === lineId
+                                              ? { ...d, quantity: q }
+                                              : d
+                                          )
+                                        );
+                                      }}
+                                      className="w-20 rounded-lg border border-gray-200 px-2 py-1 text-sm"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditDraft((prev) =>
+                                          prev.map((d) =>
+                                            d.lineId === lineId
+                                              ? { ...d, remove: !d.remove }
+                                              : d
+                                          )
+                                        )
+                                      }
+                                      className={`rounded-lg px-2 py-1 text-xs font-semibold ${
+                                        draft.remove
+                                          ? "bg-red-600 text-white"
+                                          : "bg-white text-red-600 ring-1 ring-red-200"
+                                      }`}
+                                    >
+                                      {draft.remove ? "Annuler retrait" : "Retirer"}
+                                    </button>
+                                    {draft.remove ? (
+                                      <span className="text-xs text-red-600">
+                                        Sera retiré à l&apos;enregistrement
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ) : (
+                                  <p className="text-sm text-gray-600">
+                                    {product.price.toFixed(2)} DA × {product.quantity}
+                                    {typeof product.normalPrice === "number" &&
+                                      product.normalPrice > product.price && (
+                                        <span className="ml-2 text-xs text-gray-400 line-through">
+                                          {product.normalPrice.toFixed(2)} DA
+                                        </span>
+                                      )}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex flex-col items-end gap-2">
+                                <p className="font-semibold text-gray-900">
+                                  {(product.price * product.quantity).toFixed(2)} DA
+                                </p>
+                                {status === "pending" &&
+                                  (order.status === "en attente" ||
+                                    order.status === "en cours") &&
+                                  lineId && (
+                                    <div className="flex gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(lineBusyKey)}
+                                        onClick={() =>
+                                          void respondToLine(
+                                            order._id,
+                                            lineId,
+                                            "accept"
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-green-700 disabled:opacity-50"
+                                      >
+                                        {acceptBusy ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                          <CheckCircle className="h-3 w-3" />
+                                        )}
+                                        Accepter
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(lineBusyKey)}
+                                        onClick={() =>
+                                          void respondToLine(
+                                            order._id,
+                                            lineId,
+                                            "reject"
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                                      >
+                                        {rejectBusy ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                          <X className="h-3 w-3" />
+                                        )}
+                                        Refuser
+                                      </button>
+                                    </div>
+                                  )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -684,10 +1077,16 @@ export default function SupplierOrdersPage() {
                   <div className="flex items-center justify-between pt-4 border-t border-gray-200">
                     {/* Status Update Actions */}
                     <div className="flex items-center gap-3">
-                      {order.status === "en attente" && (
+                      {(order.status === "en attente" ||
+                        (order.status === "en cours" &&
+                          order.products.some(
+                            (p) => lineStatusOf(p) === "pending"
+                          ))) && (
                         <>
                           <button
-                            onClick={() => respondToPendingOrder(order._id, "accept")}
+                            onClick={() =>
+                              void respondToPendingOrder(order._id, "accept")
+                            }
                             disabled={updatingStatus === order._id}
                             className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                           >
@@ -696,33 +1095,36 @@ export default function SupplierOrdersPage() {
                             ) : (
                               <CheckCircle className="w-4 h-4" />
                             )}
-                            Accepter
+                            Tout accepter
                           </button>
                           <button
-                            onClick={() => respondToPendingOrder(order._id, "reject")}
+                            onClick={() =>
+                              void respondToPendingOrder(order._id, "reject")
+                            }
                             disabled={updatingStatus === order._id}
                             className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <X className="w-4 h-4" />
-                            Refuser
+                            Tout refuser
                           </button>
                         </>
                       )}
-                      {order.status === "en cours" && (
+                      {order.status === "en cours" &&
+                        allLinesConfirmed(order) && (
                         <button
-                          onClick={() => updateOrderStatus(order._id, "on route")}
+                          onClick={() => void confirmGlobalOrder(order)}
                           disabled={updatingStatus === order._id}
                           className="flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg font-semibold hover:bg-orange-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {updatingStatus === order._id ? (
                             <>
                               <Loader2 className="w-4 h-4 animate-spin" />
-                              Mise à jour...
+                              Confirmation...
                             </>
                           ) : (
                             <>
                               <Truck className="w-4 h-4" />
-                              Marquer comme "En route"
+                              Confirmer la commande globale
                             </>
                           )}
                         </button>
@@ -747,14 +1149,29 @@ export default function SupplierOrdersPage() {
                       )}
                     </div>
 
-                    {/* Print Invoice Button */}
-                    <button
-                      onClick={() => handlePrintInvoice(order)}
-                      className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition-all"
-                    >
-                      <Printer className="w-4 h-4" />
-                      Imprimer
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(order.status === "on route" ||
+                        order.status === "arrived" ||
+                        (order.status === "en cours" &&
+                          allLinesConfirmed(order))) && (
+                        <button
+                          type="button"
+                          onClick={() => handlePrintDeliveryNote(order)}
+                          className="flex items-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg font-semibold hover:bg-emerald-800 transition-all"
+                        >
+                          <FileText className="w-4 h-4" />
+                          Bon de livraison
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handlePrintInvoice(order)}
+                        className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition-all"
+                      >
+                        <Printer className="w-4 h-4" />
+                        Facture
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

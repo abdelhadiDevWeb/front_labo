@@ -25,9 +25,13 @@ import {
   CheckCircle,
   Percent,
   Users,
+  Heart,
   Megaphone,
+  Video,
+  ClipboardList,
 } from "lucide-react";
-import { getSessionRole, getProfile, ClientData, NotificationData, createProblem, apiFetch } from "@/lib/api";
+import { getSessionRole, getProfile, ClientData, NotificationData, createProblem, apiFetch, SupportMentionUser } from "@/lib/api";
+import SupportMentionTextarea from "@/components/SupportMentionTextarea";
 import { performLogout } from "@/lib/perform-logout";
 import { setupNativeFcmBridge } from "@/lib/fcm-bridge";
 import { getApiUrl } from "@/lib/api-config";
@@ -35,12 +39,20 @@ import { useNotificationFeed } from "@/hooks/useNotificationFeed";
 import NotificationPanel, { RealtimeToast, type NotificationVisual } from "@/components/NotificationPanel";
 import { showBrowserNotification } from "@/lib/browser-notification";
 import { getMediaUrl } from "@/lib/media-url";
+import AppLoadingScreen from "@/components/AppLoadingScreen";
 import BackButton from "@/components/BackButton";
 import ListingQuotaHeaderAlert, {
   SUBSCRIPTION_REQUEST_UPDATED_EVENT,
 } from "@/components/supplier/ListingQuotaHeaderAlert";
+import SupplierChangePlanButton from "@/components/supplier/SupplierChangePlanButton";
+import {
+  isFullSupplierRole,
+  isLiveSupplierRole,
+  isSouAdminSupplierRole,
+  isSupplierFamilyRole,
+} from "@/lib/user-roles";
 
-const menuItems = [
+const fullSupplierMenuItems = [
   { icon: LayoutDashboard, label: "Tableau de bord", href: "/dashboard-supplier" },
   { icon: Package, label: "Marché", href: "/dashboard-supplier/products" },
   { icon: Megaphone, label: "Publicité", href: "/dashboard-supplier/publicite" },
@@ -48,10 +60,26 @@ const menuItems = [
   { icon: Users, label: "Vente groupée", href: "/dashboard-supplier/sell-by-group" },
   { icon: FileText, label: "Ajouter Produit", href: "/dashboard-supplier/add-product" },
   { icon: ShoppingCart, label: "Réserves", href: "/dashboard-supplier/orders" },
+  { icon: ClipboardList, label: "Pré-réservations", href: "/dashboard-supplier/pre-reservations" },
+  { icon: Heart, label: "Clients", href: "/dashboard-supplier/clients" },
   { icon: MessageCircle, label: "Messages", href: "/dashboard-supplier/messages" },
   { icon: BarChart3, label: "Statistiques", href: "/dashboard-supplier/statistics" },
   { icon: User, label: "Profil", href: "/dashboard-supplier/profile" },
 ];
+
+/** Sou-admin: catalog ops without statistics / profile (sensitive). */
+const souAdminSupplierMenuItems = fullSupplierMenuItems.filter(
+  (item) =>
+    item.href !== "/dashboard-supplier/statistics" &&
+    item.href !== "/dashboard-supplier/profile"
+);
+
+const liveSupplierMenuItems = [
+  { icon: LayoutDashboard, label: "Tableau de bord", href: "/dashboard-supplier/live" },
+  { icon: Video, label: "Publier un live", href: "/dashboard-supplier/live/create" },
+  { icon: User, label: "Profil", href: "/dashboard-supplier/profile" },
+];
+
 
 const DETAIL_SECTIONS: Record<string, string> = {
   products: "Détail du produit",
@@ -60,15 +88,35 @@ const DETAIL_SECTIONS: Record<string, string> = {
 };
 
 /** Header title: menu label, or the detail label for /dashboard-supplier/{products|machines|services}/[id]. */
-const supplierPageTitle = (pathname: string) => {
-  const exact = menuItems.find((item) => item.href === pathname);
+const supplierPageTitle = (
+  pathname: string,
+  items: typeof fullSupplierMenuItems
+) => {
+  const exact = items.find((item) => item.href === pathname);
   if (exact) return exact.label;
   const [, , section, id] = pathname.split("/");
   if (section && id && DETAIL_SECTIONS[section]) return DETAIL_SECTIONS[section];
-  const parent = menuItems
+  const parent = items
     .filter((item) => item.href !== "/dashboard-supplier" && pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0];
   return parent?.label || "Tableau de bord";
+};
+
+const isLiveOnlyPathAllowed = (pathname: string): boolean => {
+  if (pathname === "/dashboard-supplier/live") return true;
+  if (pathname === "/dashboard-supplier/live/create") return true;
+  if (pathname === "/dashboard-supplier/profile") return true;
+  if (pathname.startsWith("/dashboard-supplier/live/")) return true;
+  if (pathname.startsWith("/dashboard-supplier/profile/")) return true;
+  return false;
+};
+
+const isSouAdminPathBlocked = (pathname: string): boolean => {
+  if (pathname === "/dashboard-supplier/statistics") return true;
+  if (pathname.startsWith("/dashboard-supplier/statistics/")) return true;
+  if (pathname === "/dashboard-supplier/profile") return true;
+  if (pathname.startsWith("/dashboard-supplier/profile/")) return true;
+  return false;
 };
 
 /** Where "Retour" goes when there is no previous in-app page (direct open / refresh). */
@@ -98,6 +146,7 @@ export default function SupplierDashboardLayout({
     phone: "",
     message: "",
   });
+  const [supportMention, setSupportMention] = useState<SupportMentionUser | null>(null);
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSuccess, setSupportSuccess] = useState(false);
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
@@ -105,19 +154,34 @@ export default function SupplierDashboardLayout({
   const router = useRouter();
 
   useEffect(() => {
-    const loadUserData = async () => {
-      const session = await getSessionRole();
-      if (!session) {
-        router.push("/login");
-        return;
-      }
+    const onLogout = () => {
+      // Soft nav to /login is handled by performLogout — do not flip to
+      // AppLoadingScreen (that looked like a login refresh).
+      setIsAuthenticated(false);
+      setUserRole(null);
+      setUserData(null);
+      setIsLoadingUser(false);
+    };
+    window.addEventListener("auth:logout", onLogout);
+    return () => window.removeEventListener("auth:logout", onLogout);
+  }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadUserData = async () => {
       try {
+        const session = await getSessionRole();
+        if (cancelled) return;
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
+
         const role = session.role;
         setUserRole(role);
 
-        if (role !== "supplier") {
-          router.push("/home");
+        if (!isSupplierFamilyRole(role)) {
+          router.replace("/home");
           return;
         }
 
@@ -125,22 +189,26 @@ export default function SupplierDashboardLayout({
 
         try {
           const profileResult = await getProfile();
-          if (profileResult.success && profileResult.data) {
+          if (!cancelled && profileResult.success && profileResult.data) {
             setUserData(profileResult.data);
           }
         } catch {
           // profile load failure is non-fatal
         }
 
-        await loadProfileImage();
+        if (!cancelled) {
+          await loadProfileImage();
+          setIsLoadingUser(false);
+        }
       } catch {
-        router.push("/login");
-      } finally {
-        setIsLoadingUser(false);
+        if (!cancelled) router.replace("/login");
       }
     };
 
-    loadUserData();
+    void loadUserData();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   // Request notification permission on mount
@@ -152,14 +220,36 @@ export default function SupplierDashboardLayout({
 
   // Save FCM token from React Native WebView (Android / iOS push)
   useEffect(() => {
-    if (!isAuthenticated || userRole !== "supplier") return;
+    if (!isAuthenticated || !isSupplierFamilyRole(userRole)) return;
     return setupNativeFcmBridge({ enabled: true });
   }, [isAuthenticated, userRole]);
+
+  // Live creators may only open live + profile pages.
+  useEffect(() => {
+    if (!isAuthenticated || !isLiveSupplierRole(userRole)) return;
+    if (!isLiveOnlyPathAllowed(pathname)) {
+      router.replace("/dashboard-supplier/live");
+    }
+  }, [isAuthenticated, userRole, pathname, router]);
+
+  // Sou-admin cannot open statistics or profile.
+  useEffect(() => {
+    if (!isAuthenticated || !isSouAdminSupplierRole(userRole)) return;
+    if (isSouAdminPathBlocked(pathname)) {
+      router.replace("/dashboard-supplier");
+    }
+  }, [isAuthenticated, userRole, pathname, router]);
 
   const notify = (title: string, message: string, href?: string) => {
     showBrowserNotification(title, message);
     return { title, message, href };
   };
+
+  const activeMenuItems = isLiveSupplierRole(userRole)
+    ? liveSupplierMenuItems
+    : isSouAdminSupplierRole(userRole)
+      ? souAdminSupplierMenuItems
+      : fullSupplierMenuItems;
 
   const {
     notifications,
@@ -168,15 +258,20 @@ export default function SupplierDashboardLayout({
     markAllRead,
     toast,
     dismissToast,
-  } = useNotificationFeed(isAuthenticated && userRole === "supplier", {
+  } = useNotificationFeed(isAuthenticated && isSupplierFamilyRole(userRole), {
     newOrder: {
       handle: (payload) => {
-        const data = payload as { buyerName?: string; total?: number };
+        const data = payload as {
+          buyerName?: string;
+          total?: number;
+          isLoyalBuyer?: boolean;
+        };
         window.dispatchEvent(new CustomEvent("ml:supplier-order", { detail: payload }));
         const total = Number(data.total);
+        const loyalTag = data.isLoyalBuyer ? " (Client fidèle)" : "";
         return notify(
-          "Nouvelle réserve",
-          `Nouvelle réserve de ${data.buyerName || "un laboratoire"}${
+          data.isLoyalBuyer ? "Nouvelle réserve — Client fidèle" : "Nouvelle réserve",
+          `Nouvelle réserve de ${data.buyerName || "un laboratoire"}${loyalTag}${
             Number.isFinite(total) ? ` - ${total.toFixed(2)} DA` : ""
           }`,
           "/dashboard-supplier/orders"
@@ -220,12 +315,16 @@ export default function SupplierDashboardLayout({
           title?: string;
           message?: string;
           conversationId?: string;
+          isLoyalPeer?: boolean;
         };
         const href = data.conversationId
           ? `/dashboard-supplier/messages?c=${data.conversationId}`
           : "/dashboard-supplier/messages";
-        showBrowserNotification(data.title || "Nouveau message", data.message || "");
-        return notify(data.title || "Nouveau message", data.message || "", href);
+        const title =
+          data.title ||
+          (data.isLoyalPeer ? "Nouveau message — Client fidèle" : "Nouveau message");
+        showBrowserNotification(title, data.message || "");
+        return notify(title, data.message || "", href);
       },
     },
     "chat:newConversation": {
@@ -234,6 +333,7 @@ export default function SupplierDashboardLayout({
           conversationId?: string;
           message?: string;
           clientName?: string;
+          isLoyalPeer?: boolean;
         };
         const href = data.conversationId
           ? `/dashboard-supplier/messages?c=${data.conversationId}`
@@ -241,8 +341,42 @@ export default function SupplierDashboardLayout({
         const message =
           data.message ||
           `${data.clientName || "Un laboratoire"} a ouvert une conversation avec vous.`;
-        showBrowserNotification("Nouveau chat", message);
-        return notify("Nouveau chat", message, href);
+        const title = data.isLoyalPeer
+          ? "Nouveau chat — Client fidèle"
+          : "Nouveau chat";
+        showBrowserNotification(title, message);
+        return notify(title, message, href);
+      },
+    },
+    preReservationCreated: {
+      handle: (payload) => {
+        const data = payload as { message?: string; labName?: string };
+        return notify(
+          "Nouvelle pré-réservation",
+          data.message ||
+            `Nouvelle pré-réservation de ${data.labName || "un laboratoire"}`,
+          "/dashboard-supplier/pre-reservations"
+        );
+      },
+    },
+    preReservationUpdated: {
+      handle: (payload) => {
+        const data = payload as { message?: string };
+        return notify(
+          "Pré-réservation mise à jour",
+          data.message || "Un laboratoire a modifié sa pré-réservation",
+          "/dashboard-supplier/pre-reservations"
+        );
+      },
+    },
+    preReservationCancelled: {
+      handle: (payload) => {
+        const data = payload as { message?: string };
+        return notify(
+          "Pré-réservation annulée",
+          data.message || "Un laboratoire a annulé sa pré-réservation",
+          "/dashboard-supplier/pre-reservations"
+        );
       },
     },
   });
@@ -255,6 +389,9 @@ export default function SupplierDashboardLayout({
     }
     if (notification.type === "subscription") return "/dashboard-supplier";
     if (notification.type === "system") return "/dashboard-supplier/products";
+    if (notification.type === "pre_reservation") {
+      return "/dashboard-supplier/pre-reservations";
+    }
     return "/dashboard-supplier/orders";
   };
 
@@ -290,6 +427,12 @@ export default function SupplierDashboardLayout({
           icon: <MessageCircle className="w-5 h-5" />,
           iconClassName: "bg-gradient-to-br from-green-700 to-emerald-800",
         };
+      case "pre_reservation":
+        return {
+          title: "Pré-réservation",
+          icon: <ClipboardList className="w-5 h-5" />,
+          iconClassName: "bg-gradient-to-br from-amber-500 to-orange-600",
+        };
       default:
         return {
           title: "Mise à jour de réserve",
@@ -311,6 +454,7 @@ export default function SupplierDashboardLayout({
         email: supportFormData.email.trim(),
         phone: supportFormData.phone.trim(),
         message: supportFormData.message.trim(),
+        mentionedUserId: supportMention?.id || null,
       });
 
       if (result.success) {
@@ -321,6 +465,7 @@ export default function SupplierDashboardLayout({
           phone: userData ? (userData.phone || "") : "",
           message: "",
         });
+        setSupportMention(null);
         setTimeout(() => {
           setShowSupportModal(false);
           setSupportSuccess(false);
@@ -431,8 +576,14 @@ export default function SupplierDashboardLayout({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [userDropdownOpen]);
 
-  if (!isAuthenticated || userRole !== "supplier") {
+  // After logout, leave a blank frame while router.replace(/login) runs —
+  // never show Chargement… (users read that as a login page refresh).
+  if (!isAuthenticated && !isLoadingUser) {
     return null;
+  }
+
+  if (isLoadingUser || !isAuthenticated || !isSupplierFamilyRole(userRole)) {
+    return <AppLoadingScreen />;
   }
 
   return (
@@ -484,7 +635,7 @@ export default function SupplierDashboardLayout({
               Navigation
             </p>
             <ul className="space-y-0.5">
-              {menuItems.map((item) => {
+              {activeMenuItems.map((item) => {
                 const Icon = item.icon;
                 const isActive =
                   item.href === "/dashboard-supplier"
@@ -518,7 +669,7 @@ export default function SupplierDashboardLayout({
           <div className="p-2.5 xl:p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 space-y-2">
             <button
               onClick={() => performLogout(router)}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 xl:px-3 xl:py-2.5 rounded-xl text-sm text-rose-600 hover:bg-rose-50 transition-all duration-200"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 xl:px-3 xl:py-2.5 rounded-xl text-sm text-red-600 hover:bg-red-50 transition-all duration-200"
             >
               <LogOut className="w-4 h-4" />
               <span className="font-medium">Déconnexion</span>
@@ -557,13 +708,15 @@ export default function SupplierDashboardLayout({
                   Console fournisseur
                 </p>
                 <h1 className="text-[15px] sm:text-lg font-bold text-slate-900 truncate leading-tight">
-                  {supplierPageTitle(pathname)}
+                  {supplierPageTitle(pathname, activeMenuItems)}
                 </h1>
               </div>
             </div>
 
             {/* User Info Section */}
             <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+              {isFullSupplierRole(userRole) ? <SupplierChangePlanButton /> : null}
+
               {/* Notifications */}
               <div className="relative">
                 <button
@@ -578,7 +731,7 @@ export default function SupplierDashboardLayout({
                 >
                   <Bell className="w-5 h-5 text-slate-600 group-hover:text-green-700 transition-colors" />
                   {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[1.125rem] h-[1.125rem] px-1 bg-rose-500 text-white rounded-full flex items-center justify-center text-[10px] font-bold">
+                    <span className="absolute top-1 right-1 min-w-[1.125rem] h-[1.125rem] px-1 bg-green-500 text-white rounded-full flex items-center justify-center text-[10px] font-bold">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                   )}
@@ -723,14 +876,16 @@ export default function SupplierDashboardLayout({
                           <MessageCircle className="w-5 h-5 text-gray-600" />
                           <span className="text-sm font-medium">Messages</span>
                         </Link>
-                        <Link
-                          href="/dashboard-supplier/profile"
-                          onClick={() => setUserDropdownOpen(false)}
-                          className="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
-                        >
-                          <User className="w-5 h-5 text-gray-600" />
-                          <span className="text-sm font-medium">Mon Profil</span>
-                        </Link>
+                        {!isSouAdminSupplierRole(userRole) ? (
+                          <Link
+                            href="/dashboard-supplier/profile"
+                            onClick={() => setUserDropdownOpen(false)}
+                            className="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+                          >
+                            <User className="w-5 h-5 text-gray-600" />
+                            <span className="text-sm font-medium">Mon Profil</span>
+                          </Link>
+                        ) : null}
                         <button
                           onClick={() => performLogout(router)}
                           className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors mt-2"
@@ -745,7 +900,7 @@ export default function SupplierDashboardLayout({
               </div>
             </div>
           </div>
-          <ListingQuotaHeaderAlert />
+          {isFullSupplierRole(userRole) ? <ListingQuotaHeaderAlert /> : null}
         </header>
 
         {/* Page Content */}
@@ -770,6 +925,7 @@ export default function SupplierDashboardLayout({
                 message: "",
               });
             }
+            setSupportMention(null);
             setShowSupportModal(true);
           }}
           className="fixed bottom-6 right-6 z-40 bg-gradient-to-r from-green-700 to-emerald-800 text-white p-4 rounded-full shadow-2xl hover:shadow-green-700/50 transition-all duration-300 transform hover:scale-110"
@@ -875,15 +1031,23 @@ export default function SupplierDashboardLayout({
                     <label htmlFor="support-message-supplier" className="block text-sm font-medium text-gray-700 mb-2">
                       Message <span className="text-red-500">*</span>
                     </label>
-                    <textarea
+                    <SupportMentionTextarea
                       id="support-message-supplier"
                       required
                       rows={5}
+                      audience="labs"
                       value={supportFormData.message}
-                      onChange={(e) => setSupportFormData({ ...supportFormData, message: e.target.value })}
+                      onChange={(message) => setSupportFormData({ ...supportFormData, message })}
+                      mentionedUserId={supportMention?.id || null}
+                      onMentionChange={setSupportMention}
                       className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-transparent outline-none transition-all resize-none"
-                      placeholder="Décrivez votre problème ou votre question..."
+                      placeholder="Décrivez votre problème… Tapez @ pour choisir un laboratoire"
                     />
+                    {supportMention ? (
+                      <p className="mt-1 text-xs text-emerald-700">
+                        Mention : <span className="font-medium">{supportMention.name}</span> (laboratoire)
+                      </p>
+                    ) : null}
                   </div>
 
                   {/* Submit Button */}

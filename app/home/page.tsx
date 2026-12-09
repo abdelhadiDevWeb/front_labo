@@ -23,7 +23,6 @@ import {
   Package,
   Menu,
   X,
-  ShoppingBag,
   Building2,
   Bell,
   MessageCircle,
@@ -39,9 +38,11 @@ import LoginAlert from "@/components/LoginAlert";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import {
   HomeDesktopNavMenus,
+  LabReservesHoverMenu,
   MobileNavDrawer,
 } from "@/components/HomeNavMenus";
-import { getSessionRole, getAllProducts, PublicProduct, PublicCatalogItem, getPublicMachines, getPublicServices, NotificationData, createProblem, getProfile, ClientData, getPublicCategories, Category, refreshAuthToken } from "@/lib/api";
+import { getSessionRole, getAllProducts, PublicProduct, PublicCatalogItem, getPublicMachines, getPublicServices, NotificationData, createProblem, getProfile, ClientData, getPublicCategories, Category, refreshAuthToken, SupportMentionUser } from "@/lib/api";
+import SupportMentionTextarea from "@/components/SupportMentionTextarea";
 import { performLogout } from "@/lib/perform-logout";
 import { setupNativeFcmBridge } from "@/lib/fcm-bridge";
 import { useCart } from "@/contexts/CartContext";
@@ -56,14 +57,19 @@ import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogPrice from "@/components/CatalogPrice";
 import CatalogLocationBanner from "@/components/CatalogLocationBanner";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 import {
   getUniqueDataTitle,
   productToUniqueData,
 } from "@/lib/unique-data-display";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { resolveWilayaCode } from "@/lib/algeria-wilayas";
-import { inStockFirst, isOutOfStock } from "@/lib/stock-order";
+import { inStockFirst } from "@/lib/stock-order";
 import { toUserFacingError } from "@/lib/sanitize-error";
+import PreReserveButton from "@/components/PreReserveButton";
+import { resolveOrderMaxQuantity } from "@/lib/order-quantity";
 import {
   hasAuthSessionHint,
   markSessionInactive,
@@ -71,6 +77,10 @@ import {
 
 const HomeSponsoredHero = dynamic(
   () => import("@/components/HomeSponsoredHero"),
+  { ssr: false, loading: () => null }
+);
+const OurSponsorsMarquee = dynamic(
+  () => import("@/components/OurSponsorsMarquee"),
   { ssr: false, loading: () => null }
 );
 const PromotionsShowcase = dynamic(
@@ -138,6 +148,22 @@ export default function HomePage() {
         return { title: "Mise à jour de réserve", message, href: "/orders" };
       },
     },
+    preReservationAvailable: {
+      handle: (payload) => {
+        const data = payload as { message?: string; productName?: string };
+        const message =
+          data.message ||
+          (data.productName
+            ? `« ${data.productName} » est de nouveau disponible.`
+            : "Un produit de votre pré-réservation est disponible.");
+        showBrowserNotification("Pré-réservation", message);
+        return {
+          title: "Stock disponible",
+          message,
+          href: "/pre-reservations",
+        };
+      },
+    },
     subscriptionRequestUpdate: {
       handle: (payload) => {
         const data = payload as { title?: string; message?: string };
@@ -182,6 +208,7 @@ export default function HomePage() {
     phone: "",
     message: "",
   });
+  const [supportMention, setSupportMention] = useState<SupportMentionUser | null>(null);
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSuccess, setSupportSuccess] = useState(false);
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
@@ -355,7 +382,7 @@ export default function HomePage() {
 
       try {
         const [productsRes, machinesRes, servicesRes] = await Promise.all([
-          getAllProducts({ ...filters, hasQuantity: true, inStock: true }),
+          getAllProducts({ ...filters, hasQuantity: true }),
           getPublicMachines(filters),
           getPublicServices(filters),
         ]);
@@ -363,7 +390,7 @@ export default function HomePage() {
         if (cancelled) return;
 
         if (productsRes.success && productsRes.data?.products) {
-          setProducts(productsRes.data.products.filter((p) => !isOutOfStock(p.quantity)));
+          setProducts(inStockFirst(productsRes.data.products));
           setProductsError(null);
         } else {
           setProductsError(
@@ -461,6 +488,16 @@ export default function HomePage() {
       );
       return;
     }
+    if (notification.type === "live_update") {
+      router.push(
+        notification.refId ? `/live/${notification.refId}/watch` : "/live"
+      );
+      return;
+    }
+    if (notification.type === "pre_reservation") {
+      router.push("/pre-reservations");
+      return;
+    }
     router.push("/orders");
   };
 
@@ -486,6 +523,13 @@ export default function HomePage() {
         iconClassName: "bg-gradient-to-br from-green-600 to-emerald-600",
       };
     }
+    if (notification.type === "pre_reservation") {
+      return {
+        title: "Pré-réservation",
+        icon: <Package className="w-5 h-5" />,
+        iconClassName: "bg-gradient-to-br from-amber-500 to-orange-600",
+      };
+    }
     return {
       title: notification.type === "subscription" ? "Abonnement" : "Notification système",
       icon: <Bell className="w-5 h-5" />,
@@ -505,6 +549,7 @@ export default function HomePage() {
         email: supportFormData.email.trim(),
         phone: supportFormData.phone.trim(),
         message: supportFormData.message.trim(),
+        mentionedUserId: supportMention?.id || null,
       });
 
       if (result.success) {
@@ -515,6 +560,7 @@ export default function HomePage() {
           phone: isAuthenticated && userData ? (userData.phone || "") : "",
           message: "",
         });
+        setSupportMention(null);
         setTimeout(() => {
           setShowSupportModal(false);
           setSupportSuccess(false);
@@ -703,11 +749,7 @@ export default function HomePage() {
                     <span>Statistiques</span>
                     <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-blue-600 transition-all duration-300 group-hover:w-full"></span>
                   </Link>
-                <Link href="/orders" className="text-gray-700 hover:text-blue-600 transition-all duration-200 font-medium text-sm uppercase tracking-wide relative group flex items-center gap-2">
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Mes Réserves</span>
-                  <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-blue-600 transition-all duration-300 group-hover:w-full"></span>
-                </Link>
+                  <LabReservesHoverMenu />
                 </>
               )}
             </div>
@@ -1283,11 +1325,11 @@ export default function HomePage() {
                           </span>
                       <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-col gap-1">
                         {product.recommended && <RecommendedBadge compact />}
-                        {product.quantity === 0 && (
-                          <span className="px-2 py-0.5 sm:px-3 sm:py-1 bg-red-500 text-white rounded-full text-[10px] sm:text-xs font-semibold w-fit">
-                            Rupture
-                          </span>
-                        )}
+                        <StockAvailabilityBadge
+                          available={product.quantity > 0}
+                          variant="button"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-xs w-fit shadow-sm"
+                        />
                       </div>
                     </Link>
 
@@ -1314,6 +1356,9 @@ export default function HomePage() {
                               Certifie
                             </span>
                           )}
+                          {product.supplier.usesFacturation ? (
+                            <FacturationBadge compact />
+                          ) : null}
                         </Link>
                           </SupplierNameGate>
                         </div>
@@ -1334,27 +1379,49 @@ export default function HomePage() {
                       />
 
                       <div className="mt-auto flex gap-1.5 sm:gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isClientUser) {
-                              addToCart({
-                                id: product.id,
-                                name: displayName,
-                                price: product.price,
-                                supplierId: product.supplier?.id || "",
-                              });
-                              setCartOpen(true);
-                            } else {
-                              setLoginAlertOpen(true);
-                            }
-                          }}
-                          disabled={product.quantity === 0}
-                          className="flex-1 min-h-10 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold active:opacity-90 sm:hover:from-blue-700 sm:hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 sm:gap-2"
-                        >
-                          <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          {product.quantity === 0 ? "Rupture" : "Ajouter"}
-                        </button>
+                        {product.quantity === 0 ? (
+                          isClientUser && product.supplier?.id ? (
+                            <PreReserveButton
+                              productId={product.id}
+                              name={displayName}
+                              price={product.price}
+                              image={product.images?.[0]}
+                              supplierId={product.supplier.id}
+                              supplierName={product.supplier.name}
+                              className="flex-1 min-h-10 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 text-white hover:bg-amber-700 flex items-center justify-center gap-1 sm:gap-2"
+                              label="Pré-réserver"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setLoginAlertOpen(true)}
+                              className="flex-1 min-h-10 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 text-white hover:bg-amber-700 flex items-center justify-center gap-1 sm:gap-2"
+                            >
+                              Pré-réserver
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isClientUser) {
+                                addToCart({
+                                  id: product.id,
+                                  name: displayName,
+                                  price: product.price,
+                                  supplierId: product.supplier?.id || "",
+                                });
+                                setCartOpen(true);
+                              } else {
+                                setLoginAlertOpen(true);
+                              }
+                            }}
+                            className="flex-1 min-h-10 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold active:opacity-90 sm:hover:from-blue-700 sm:hover:to-cyan-700 flex items-center justify-center gap-1 sm:gap-2"
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            Ajouter
+                          </button>
+                        )}
                         <Link
                           href={`/products/${product.id}`}
                           className="hidden sm:inline-flex px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 items-center justify-center"
@@ -1448,11 +1515,14 @@ export default function HomePage() {
                       <span className="absolute top-2 right-2 sm:top-3 sm:right-3 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold bg-blue-100 text-blue-700">
                         Machine
                       </span>
-                      {machine.recommended && (
-                        <span className="absolute top-2 left-2 sm:top-3 sm:left-3">
-                          <RecommendedBadge compact />
-                        </span>
-                      )}
+                      <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-col gap-1">
+                        {machine.recommended && <RecommendedBadge compact />}
+                        <StockAvailabilityBadge
+                          available={machine.quantity > 0}
+                          variant="button"
+                          className="px-2 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-xs w-fit shadow-sm"
+                        />
+                      </div>
                     </button>
                     <div className="p-2.5 sm:p-5 space-y-2 sm:space-y-3 flex-1 flex flex-col">
                       <button
@@ -1463,8 +1533,8 @@ export default function HomePage() {
                         className="text-left"
                       >
                         <h3 className="text-sm sm:text-lg font-bold text-gray-900 line-clamp-2 group-hover:text-blue-600">
-                        {displayName}
-                      </h3>
+                          {displayName}
+                        </h3>
                       </button>
                       <div className="hidden sm:block">
                         <UniqueDataFields
@@ -1479,39 +1549,57 @@ export default function HomePage() {
                         visible={Boolean(userRole)}
                         className="text-base sm:text-xl font-bold text-blue-600"
                       />
-                      <div className="mt-auto flex gap-1.5 sm:gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isClientUser) {
-                              addToCart({
-                                id: machine.id,
-                                name: displayName,
-                                price: machine.price,
-                                supplierId: machine.supplier?.id || "",
-                                itemType: "machine",
-                              });
-                              setCartOpen(true);
-                            } else {
-                              setLoginAlertOpen(true);
+                      <div className="mt-auto flex flex-col gap-1.5 sm:gap-2">
+                        <div className="flex gap-1.5 sm:gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isClientUser) {
+                                addToCart({
+                                  id: machine.id,
+                                  name: displayName,
+                                  price: machine.price,
+                                  supplierId: machine.supplier?.id || "",
+                                  itemType: "machine",
+                                });
+                                setCartOpen(true);
+                              } else {
+                                setLoginAlertOpen(true);
+                              }
+                            }}
+                            disabled={machine.quantity === 0}
+                            className="flex-1 min-h-10 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold active:opacity-90 sm:hover:from-blue-700 sm:hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 sm:gap-2"
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            {machine.quantity === 0 ? "Rupture" : "Réserver"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCatalogDetails({ item: machine, kind: "machine" })
                             }
-                          }}
-                          disabled={machine.quantity === 0}
-                          className="flex-1 min-h-10 py-2 sm:py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold active:opacity-90 sm:hover:from-blue-700 sm:hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 sm:gap-2"
-                        >
-                          <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                          {machine.quantity === 0 ? "Rupture" : "Réserver"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCatalogDetails({ item: machine, kind: "machine" })
-                          }
-                          className="hidden sm:flex px-4 py-2.5 border-2 border-blue-600 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 items-center justify-center gap-2 transition-colors"
-                        >
-                          <Eye className="w-4 h-4" />
-                          Détails
-                        </button>
+                            className="hidden sm:flex px-4 py-2.5 border-2 border-blue-600 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 items-center justify-center gap-2 transition-colors"
+                          >
+                            <Eye className="w-4 h-4" />
+                            Détails
+                          </button>
+                        </div>
+                        {machine.supplier?.id ? (
+                          <AskMachinePriceButton
+                            supplierId={machine.supplier.id}
+                            machineId={machine.id}
+                            machine={{
+                              name: displayName,
+                              brand: machine.brand,
+                              category: machine.category,
+                              sousCategory: machine.sousCategory,
+                              deliveryTime: machine.deliveryTime,
+                            }}
+                            compact
+                            onNeedLogin={() => setLoginAlertOpen(true)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border-2 border-violet-600 bg-white py-2 text-[11px] sm:text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                          />
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -1599,11 +1687,11 @@ export default function HomePage() {
                       <span className="absolute top-2 right-2 sm:top-3 sm:right-3 px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold bg-amber-100 text-amber-800">
                         Service
                       </span>
-                      {service.recommended && (
+                      {service.recommended ? (
                         <span className="absolute top-2 left-2 sm:top-3 sm:left-3">
                           <RecommendedBadge compact />
                         </span>
-                      )}
+                      ) : null}
                     </button>
                     <div className="p-2.5 sm:p-5 space-y-2 sm:space-y-3 flex-1 flex flex-col">
                       <button
@@ -1687,6 +1775,8 @@ export default function HomePage() {
       </section>
       )}
 
+      <OurSponsorsMarquee />
+
       {/* Footer — desktop/tablet only; phones and the app use the header menu and bottom tab bar */}
       <footer id="contact" className="hidden md:block bg-gray-900 text-white py-8 sm:py-12 md:py-16">
         <div className="container mx-auto px-4 sm:px-6 lg:px-8">
@@ -1758,6 +1848,7 @@ export default function HomePage() {
               message: "",
             });
           }
+          setSupportMention(null);
           setShowSupportModal(true);
         }}
         className="fixed bottom-[calc(1rem+var(--lab-nav-offset,0px))] right-4 sm:bottom-[calc(1.5rem+var(--lab-nav-offset,0px))] sm:right-6 z-40 bg-gradient-to-r from-blue-600 to-cyan-600 text-white p-3 sm:p-4 rounded-full shadow-2xl hover:shadow-blue-500/50 transition-all duration-300 transform hover:scale-110"
@@ -1872,15 +1963,23 @@ export default function HomePage() {
                   <label htmlFor="support-message" className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">
                     Message <span className="text-red-500">*</span>
                   </label>
-                  <textarea
+                  <SupportMentionTextarea
                     id="support-message"
                     required
                     rows={4}
+                    audience="suppliers"
                     value={supportFormData.message}
-                    onChange={(e) => setSupportFormData({ ...supportFormData, message: e.target.value })}
+                    onChange={(message) => setSupportFormData({ ...supportFormData, message })}
+                    mentionedUserId={supportMention?.id || null}
+                    onMentionChange={setSupportMention}
                     className="w-full px-3 sm:px-4 py-2.5 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all resize-none"
-                    placeholder="Décrivez votre problème ou votre question..."
+                    placeholder="Décrivez votre problème… Tapez @ pour choisir un fournisseur"
                   />
+                  {supportMention ? (
+                    <p className="mt-1 text-xs text-blue-700">
+                      Mention : <span className="font-medium">{supportMention.name}</span> (fournisseur)
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Submit Button */}

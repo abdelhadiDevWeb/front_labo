@@ -29,7 +29,10 @@ import {
   Package,
   FlaskConical,
   Truck,
+  Video,
+  ArrowUpCircle,
 } from "lucide-react";
+import { isLiveSupplierRole } from "@/lib/user-roles";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
   getUsersForSubscription,
@@ -60,6 +63,7 @@ import { getMediaUrl } from "@/lib/media-url";
 import { useRouter } from "next/navigation";
 import { isSouAdminRole } from "@/lib/admin-access";
 import SubscriptionRequestsPanel from "@/components/admin/SubscriptionRequestsPanel";
+import AdminChangePlanModal from "@/components/admin/AdminChangePlanModal";
 
 export default function SubscriptionsPage() {
   const router = useRouter();
@@ -92,6 +96,9 @@ export default function SubscriptionsPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [subscriptionToDelete, setSubscriptionToDelete] = useState<Subscription | null>(null);
   const [isDeletingSubscription, setIsDeletingSubscription] = useState(false);
+  const [changePlanSubscription, setChangePlanSubscription] = useState<Subscription | null>(
+    null
+  );
 
   const [createFormData, setCreateFormData] = useState<CreateSubscriptionData>({
     id_user: "",
@@ -100,7 +107,7 @@ export default function SubscriptionsPage() {
   });
 
   const [createTypeFormData, setCreateTypeFormData] = useState<
-    Omit<CreateSubscriptionTypeData, "max_products">
+    Omit<CreateSubscriptionTypeData, "max_products" | "max_lives" | "liveDurationMinutes">
   >({
     type: "supplier",
     name: "",
@@ -121,7 +128,10 @@ export default function SubscriptionsPage() {
     sponsorDurationHours: 48,
   });
 
-  const emptyCreateTypeForm = (): Omit<CreateSubscriptionTypeData, "max_products"> => ({
+  const emptyCreateTypeForm = (): Omit<
+    CreateSubscriptionTypeData,
+    "max_products" | "max_lives" | "liveDurationMinutes"
+  > => ({
     type: "supplier",
     name: "",
     description: "",
@@ -134,6 +144,10 @@ export default function SubscriptionsPage() {
   // Kept as text so the admin must type a value (an implicit 0 would block suppliers).
   const [createMaxProducts, setCreateMaxProducts] = useState("");
   const [updateMaxProducts, setUpdateMaxProducts] = useState("");
+  const [createMaxLives, setCreateMaxLives] = useState("");
+  const [createLiveDurationMinutes, setCreateLiveDurationMinutes] = useState("60");
+  const [updateMaxLives, setUpdateMaxLives] = useState("");
+  const [updateLiveDurationMinutes, setUpdateLiveDurationMinutes] = useState("60");
 
   const parseMaxProducts = (raw: string): number | null => {
     const trimmed = raw.trim();
@@ -340,9 +354,12 @@ export default function SubscriptionsPage() {
     }
   };
 
-  const plansForSelectedUser = subscriptionTypes.filter(
-    (t) => (t.type ?? "supplier") === (selectedUser?.role === "client" ? "labo" : "supplier")
-  );
+  const plansForSelectedUser = subscriptionTypes.filter((t) => {
+    const audience = t.type ?? "supplier";
+    if (selectedUser?.role === "client") return audience === "labo";
+    if (isLiveSupplierRole(selectedUser?.role)) return audience === "live_creator";
+    return audience === "supplier";
+  });
 
   const handleOpenCreateModal = (user: SubscriptionUser) => {
     setSelectedUser(user);
@@ -377,19 +394,35 @@ export default function SubscriptionsPage() {
 
     try {
       const isLabo = createTypeFormData.type === "labo";
+      const isLiveCreator = createTypeFormData.type === "live_creator";
       const sponsors = createTypeFormData.sponsorsPerMonth ?? 0;
       const hours = createTypeFormData.sponsorDurationHours ?? 0;
-      if (!isLabo && sponsors > 0 && hours < 1) {
+      if (!isLabo && !isLiveCreator && sponsors > 0 && hours < 1) {
         setError("Indiquez la durée de chaque sponsor en heures (minimum 1).");
         setIsCreatingType(false);
         return;
       }
 
       const maxProducts = parseMaxProducts(createMaxProducts);
-      if (!isLabo && maxProducts === null) {
+      if (!isLabo && !isLiveCreator && maxProducts === null) {
         setError("Indiquez le nombre maximum de produits (0 ou plus).");
         setIsCreatingType(false);
         return;
+      }
+
+      const maxLives = parseMaxProducts(createMaxLives);
+      const liveMinutes = parseMaxProducts(createLiveDurationMinutes);
+      if (isLiveCreator) {
+        if (maxLives === null) {
+          setError("Indiquez combien de lives sont inclus (0 ou plus).");
+          setIsCreatingType(false);
+          return;
+        }
+        if (liveMinutes === null || liveMinutes < 1) {
+          setError("Indiquez la durée de chaque live en minutes (minimum 1).");
+          setIsCreatingType(false);
+          return;
+        }
       }
 
       // Convert months to days if needed
@@ -402,18 +435,30 @@ export default function SubscriptionsPage() {
             time: timeInDays,
             price: createTypeFormData.price,
           }
-        : {
-            ...createTypeFormData,
-            time: timeInDays,
-            sponsorDurationHours: sponsors > 0 ? hours : 0,
-            max_products: maxProducts ?? undefined,
-          };
+        : isLiveCreator
+          ? {
+              type: "live_creator",
+              name: createTypeFormData.name,
+              description: createTypeFormData.description,
+              time: timeInDays,
+              price: createTypeFormData.price,
+              max_lives: maxLives ?? 0,
+              liveDurationMinutes: liveMinutes ?? 60,
+            }
+          : {
+              ...createTypeFormData,
+              time: timeInDays,
+              sponsorDurationHours: sponsors > 0 ? hours : 0,
+              max_products: maxProducts ?? undefined,
+            };
 
       const result = await createSubscriptionType(formDataToSend);
       if (result.success && result.data) {
         setSuccess("Type d'abonnement créé avec succès!");
         setCreateTypeFormData(emptyCreateTypeForm());
         setCreateMaxProducts("");
+        setCreateMaxLives("");
+        setCreateLiveDurationMinutes("60");
         setDurationMonths(1);
         setDurationUnit("months");
         setShowCreateTypeModal(false);
@@ -442,19 +487,35 @@ export default function SubscriptionsPage() {
 
     try {
       const isLabo = updateTypeFormData.type === "labo";
+      const isLiveCreator = updateTypeFormData.type === "live_creator";
       const sponsors = updateTypeFormData.sponsorsPerMonth ?? 0;
       const hours = updateTypeFormData.sponsorDurationHours ?? 0;
-      if (!isLabo && sponsors > 0 && hours < 1) {
+      if (!isLabo && !isLiveCreator && sponsors > 0 && hours < 1) {
         setError("Indiquez la durée de chaque sponsor en heures (minimum 1).");
         setIsUpdatingType(false);
         return;
       }
 
       const maxProducts = parseMaxProducts(updateMaxProducts);
-      if (!isLabo && maxProducts === null) {
+      if (!isLabo && !isLiveCreator && maxProducts === null) {
         setError("Indiquez le nombre maximum de produits (0 ou plus).");
         setIsUpdatingType(false);
         return;
+      }
+
+      const maxLives = parseMaxProducts(updateMaxLives);
+      const liveMinutes = parseMaxProducts(updateLiveDurationMinutes);
+      if (isLiveCreator) {
+        if (maxLives === null) {
+          setError("Indiquez combien de lives sont inclus (0 ou plus).");
+          setIsUpdatingType(false);
+          return;
+        }
+        if (liveMinutes === null || liveMinutes < 1) {
+          setError("Indiquez la durée de chaque live en minutes (minimum 1).");
+          setIsUpdatingType(false);
+          return;
+        }
       }
 
       // Convert months to days if needed
@@ -467,12 +528,22 @@ export default function SubscriptionsPage() {
             time: timeInDays,
             price: updateTypeFormData.price,
           }
-        : {
-            ...updateTypeFormData,
-            time: timeInDays,
-            sponsorDurationHours: sponsors > 0 ? hours : 0,
-            max_products: maxProducts ?? undefined,
-          };
+        : isLiveCreator
+          ? {
+              type: "live_creator",
+              name: updateTypeFormData.name,
+              description: updateTypeFormData.description,
+              time: timeInDays,
+              price: updateTypeFormData.price,
+              max_lives: maxLives ?? 0,
+              liveDurationMinutes: liveMinutes ?? 60,
+            }
+          : {
+              ...updateTypeFormData,
+              time: timeInDays,
+              sponsorDurationHours: sponsors > 0 ? hours : 0,
+              max_products: maxProducts ?? undefined,
+            };
 
       const result = await updateSubscriptionType(selectedType.id, formDataToSend);
       if (result.success && result.data) {
@@ -533,6 +604,10 @@ export default function SubscriptionsPage() {
       sponsorDurationHours: type.sponsorDurationHours ?? 48,
     };
     setUpdateMaxProducts(type.max_products != null ? String(type.max_products) : "");
+    setUpdateMaxLives(type.max_lives != null ? String(type.max_lives) : "");
+    setUpdateLiveDurationMinutes(
+      type.liveDurationMinutes != null ? String(type.liveDurationMinutes) : "60"
+    );
     if (isRoughlyMonths && months > 0) {
       setUpdateDurationUnit("months");
       setUpdateDurationMonths(months);
@@ -599,8 +674,21 @@ export default function SubscriptionsPage() {
     }
   };
 
-  // Documents are auth-protected and served as attachments, so fetch them with the
-  // session and show the PDF from a blob URL instead of linking to the file.
+  const resolvePaperMime = (filePath: string | undefined, blob: Blob, headerType: string | null) => {
+    const fromBlob = blob.type && blob.type !== "application/octet-stream" ? blob.type : "";
+    if (fromBlob) return fromBlob;
+    if (headerType && headerType !== "application/octet-stream") return headerType;
+    const lower = String(filePath || "").toLowerCase();
+    if (lower.endsWith(".pdf")) return "application/pdf";
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".bmp")) return "image/bmp";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    return "application/octet-stream";
+  };
+
+  // Documents are auth-protected — fetch with session and open PDF/image via blob URL.
   const openPaperFile = async (filePath?: string) => {
     const url = getMediaUrl(filePath);
     if (!url) {
@@ -617,7 +705,8 @@ export default function SubscriptionsPage() {
         throw new Error(`HTTP ${response.status}`);
       }
       const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      const mime = resolvePaperMime(filePath, blob, response.headers.get("content-type"));
+      const objectUrl = URL.createObjectURL(new Blob([blob], { type: mime }));
       if (tab) {
         tab.location.href = objectUrl;
       } else {
@@ -639,7 +728,9 @@ export default function SubscriptionsPage() {
   );
 
   const clients = filteredUsers.filter((user) => user.role === "client");
-  const suppliers = filteredUsers.filter((user) => user.role === "supplier");
+  const suppliers = filteredUsers.filter(
+    (user) => user.role === "supplier" || isLiveSupplierRole(user.role)
+  );
 
   // Helper function to check if user has expired subscriptions
   const getUserExpiredSubscriptions = (userId: string) => {
@@ -991,24 +1082,36 @@ export default function SubscriptionsPage() {
           </div>
         )}
       </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => handleOpenUpdateModal(subscription)}
-          className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors bg-blue-600 text-white hover:bg-blue-700"
-        >
-          <Edit className="w-4 h-4" />
-          Modifier
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubscriptionToDelete(subscription)}
-          className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors bg-red-50 text-red-700 hover:bg-red-600 hover:text-white border border-red-200"
-          title="Supprimer l'abonnement"
-        >
-          <Trash2 className="w-4 h-4" />
-          Supprimer
-        </button>
+      <div className="flex flex-col gap-2">
+        {subscription.status === "active" && subscription.id_user?._id ? (
+          <button
+            type="button"
+            onClick={() => setChangePlanSubscription(subscription)}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors bg-gradient-to-r from-emerald-600 to-green-700 text-white hover:from-emerald-700 hover:to-green-800"
+          >
+            <ArrowUpCircle className="w-4 h-4" />
+            Changer d&apos;abonnement
+          </button>
+        ) : null}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => handleOpenUpdateModal(subscription)}
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors bg-blue-600 text-white hover:bg-blue-700"
+          >
+            <Edit className="w-4 h-4" />
+            Modifier
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubscriptionToDelete(subscription)}
+            className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg transition-colors bg-red-50 text-red-700 hover:bg-red-600 hover:text-white border border-red-200"
+            title="Supprimer l'abonnement"
+          >
+            <Trash2 className="w-4 h-4" />
+            Supprimer
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1441,10 +1544,16 @@ export default function SubscriptionsPage() {
                           className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
                             type.type === "labo"
                               ? "bg-cyan-100 text-cyan-800"
-                              : "bg-blue-100 text-blue-800"
+                              : type.type === "live_creator"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-blue-100 text-blue-800"
                           }`}
                         >
-                          {type.type === "labo" ? "Laboratoire" : "Fournisseur"}
+                          {type.type === "labo"
+                            ? "Laboratoire"
+                            : type.type === "live_creator"
+                              ? "Créateur live"
+                              : "Fournisseur"}
                         </span>
                       </div>
                     </div>
@@ -1466,7 +1575,19 @@ export default function SubscriptionsPage() {
                       <DollarSign className="w-4 h-4" />
                       Prix: {type.price.toLocaleString("fr-FR")} DA
                     </div>
-                    {type.type !== "labo" && (
+                    {type.type === "live_creator" && (
+                      <>
+                        <div className="flex items-center gap-2 text-sm text-gray-600">
+                          <Video className="w-4 h-4" />
+                          Lives inclus&nbsp;: {type.max_lives ?? "—"}
+                        </div>
+                        <div className="flex items-center gap-2 text-sm text-gray-600">
+                          <Clock className="w-4 h-4" />
+                          Durée live&nbsp;: {type.liveDurationMinutes ?? "—"} min
+                        </div>
+                      </>
+                    )}
+                    {type.type !== "labo" && type.type !== "live_creator" && (
                     <>
                     {type.max_products != null ? (
                       <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -1873,83 +1994,35 @@ export default function SubscriptionsPage() {
             </div>
             </div>
 
-                  {/* Identity Document */}
-                  <div className="border border-gray-200 rounded-lg p-4 sm:p-6">
-                    <h4 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
-                      <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
-                      Carte d'identité
-                    </h4>
-                    <div className="flex gap-2 sm:gap-3">
-                      <button
-                        type="button"
-                        onClick={() => void openPaperFile(selectedUserPapers.identity)}
-                        className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm sm:text-base w-full sm:w-auto justify-center"
-                      >
-                        <Eye className="w-4 h-4 sm:w-5 sm:h-5" />
-                        Voir
-                      </button>
-                    </div>
-            </div>
+                  <PaperDocCard
+                    title="Carte d'identité"
+                    filePath={selectedUserPapers.identity}
+                    onOpen={() => void openPaperFile(selectedUserPapers.identity)}
+                  />
 
-                  {/* Agrément (for labs) */}
-                  {selectedUserPapers.type === "client" && selectedUserPapers.agrement && (
-                    <div className="border border-gray-200 rounded-lg p-4 sm:p-6">
-                      <h4 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
-                        <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
-                        L&apos;agrément
-                      </h4>
-                      <div className="flex gap-2 sm:gap-3">
-                        <button
-                          type="button"
-                          onClick={() => void openPaperFile(selectedUserPapers.agrement)}
-                          className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm sm:text-base w-full sm:w-auto justify-center"
-                        >
-                          <Eye className="w-4 h-4 sm:w-5 sm:h-5" />
-                          Voir
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {selectedUserPapers.type === "client" && selectedUserPapers.agrement ? (
+                    <PaperDocCard
+                      title="L'agrément"
+                      filePath={selectedUserPapers.agrement}
+                      onOpen={() => void openPaperFile(selectedUserPapers.agrement)}
+                    />
+                  ) : null}
 
-                  {/* Tax Number (for suppliers) */}
-                  {selectedUserPapers.type === "supplier" && selectedUserPapers.Tax_number && (
-                    <div className="border border-gray-200 rounded-lg p-4 sm:p-6">
-                      <h4 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
-                        <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
-                        Numéro de taxe
-                      </h4>
-                      <div className="flex gap-2 sm:gap-3">
-                        <button
-                          type="button"
-                          onClick={() => void openPaperFile(selectedUserPapers.Tax_number)}
-                          className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm sm:text-base w-full sm:w-auto justify-center"
-                        >
-                          <Eye className="w-4 h-4 sm:w-5 sm:h-5" />
-                          Voir
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {selectedUserPapers.type === "supplier" && selectedUserPapers.Tax_number ? (
+                    <PaperDocCard
+                      title="Numéro de taxe"
+                      filePath={selectedUserPapers.Tax_number}
+                      onOpen={() => void openPaperFile(selectedUserPapers.Tax_number)}
+                    />
+                  ) : null}
 
-                  {/* Commercial Register (for suppliers) */}
-                  {selectedUserPapers.type === "supplier" && selectedUserPapers.commercial_register && (
-                    <div className="border border-gray-200 rounded-lg p-4 sm:p-6">
-                      <h4 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
-                        <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
-                        Registre commercial
-                      </h4>
-                      <div className="flex gap-2 sm:gap-3">
-                        <button
-                          type="button"
-                          onClick={() => void openPaperFile(selectedUserPapers.commercial_register)}
-                          className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm sm:text-base w-full sm:w-auto justify-center"
-                        >
-                          <Eye className="w-4 h-4 sm:w-5 sm:h-5" />
-                          Voir
-                        </button>
-            </div>
-          </div>
-                  )}
+                  {selectedUserPapers.type === "supplier" && selectedUserPapers.commercial_register ? (
+                    <PaperDocCard
+                      title="Registre commercial"
+                      filePath={selectedUserPapers.commercial_register}
+                      onOpen={() => void openPaperFile(selectedUserPapers.commercial_register)}
+                    />
+                  ) : null}
                 </div>
               ) : (
                 <div className="text-center py-8 sm:py-12">
@@ -2001,18 +2074,21 @@ export default function SubscriptionsPage() {
             {/* Body */}
             <form onSubmit={handleCreateType} className="flex-1 overflow-y-auto">
               <div className="p-6 sm:p-8 space-y-6">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-5 w-full min-w-0 overflow-hidden">
+                  <PlanAudiencePicker
+                    value={createTypeFormData.type}
+                    onChange={(type) => setCreateTypeFormData({ ...createTypeFormData, type })}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
                   {/* Left column — identity */}
-                  <div className="space-y-5">
-                    <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-5 space-y-4">
+                  <div className="space-y-5 min-w-0">
+                    <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-5 space-y-4 min-w-0 overflow-hidden">
                       <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wide flex items-center gap-2">
                         <Tag className="w-4 h-4 text-blue-600" />
                         Informations générales
                       </h4>
-                      <PlanAudiencePicker
-                        value={createTypeFormData.type}
-                        onChange={(type) => setCreateTypeFormData({ ...createTypeFormData, type })}
-                      />
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-2">
                           Nom du type <span className="text-red-500">*</span>
@@ -2151,7 +2227,53 @@ export default function SubscriptionsPage() {
                       </div>
                     </div>
 
-                    {createTypeFormData.type !== "labo" && (
+                    {createTypeFormData.type === "live_creator" && (
+                      <div className="rounded-2xl border border-rose-100 bg-gradient-to-br from-rose-50 to-orange-50 p-5 space-y-4">
+                        <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                          <Video className="w-4 h-4 text-rose-600" />
+                          Quota live
+                        </h4>
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                            Nombre de lives inclus <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            required
+                            value={createMaxLives}
+                            onChange={(e) => setCreateMaxLives(e.target.value)}
+                            className="w-full px-4 py-3.5 text-base border border-rose-200 rounded-xl bg-white focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-all outline-none shadow-sm"
+                            placeholder="Ex: 10"
+                          />
+                          <p className="mt-1.5 text-xs text-rose-800/80">
+                            Combien de lives le créateur peut lancer avec cet abonnement.
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                            Durée de chaque live (minutes) <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            value={createLiveDurationMinutes}
+                            onChange={(e) => setCreateLiveDurationMinutes(e.target.value)}
+                            className="w-full px-4 py-3.5 text-base border border-rose-200 rounded-xl bg-white focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-all outline-none shadow-sm"
+                            placeholder="Ex: 60"
+                          />
+                          <p className="mt-1.5 text-xs text-rose-800/80">
+                            Temps maximum autorisé pour une session live.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {createTypeFormData.type !== "labo" &&
+                      createTypeFormData.type !== "live_creator" && (
                     <>
                     <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-cyan-50 p-5 space-y-3">
                       <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wide flex items-center gap-2">
@@ -2256,6 +2378,22 @@ export default function SubscriptionsPage() {
                       <FlaskConical className="w-4 h-4" />
                       Laboratoire
                     </span>
+                  ) : createTypeFormData.type === "live_creator" ? (
+                    <>
+                      <span className="inline-flex items-center gap-2 text-rose-800 font-medium">
+                        <Video className="w-4 h-4" />
+                        Créateur live
+                      </span>
+                      <span className="inline-flex items-center gap-2 text-rose-800">
+                        {createMaxLives.trim() !== "" ? createMaxLives : "?"} live(s)
+                      </span>
+                      <span className="inline-flex items-center gap-2 text-rose-800">
+                        {createLiveDurationMinutes.trim() !== ""
+                          ? createLiveDurationMinutes
+                          : "?"}{" "}
+                        min / live
+                      </span>
+                    </>
                   ) : (
                     <>
                       <span className="inline-flex items-center gap-2 text-emerald-800">
@@ -2363,7 +2501,42 @@ export default function SubscriptionsPage() {
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border-2 border-gray-200 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none resize-none"
                 />
               </div>
-              {updateTypeFormData.type !== "labo" && (
+              {updateTypeFormData.type === "live_creator" && (
+                <>
+                  <div>
+                    <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5 sm:mb-2">
+                      Nombre de lives inclus <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      value={updateMaxLives}
+                      onChange={(e) => setUpdateMaxLives(e.target.value)}
+                      className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border-2 border-rose-200 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-all outline-none"
+                      placeholder="Ex: 10"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5 sm:mb-2">
+                      Durée de chaque live (minutes) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      value={updateLiveDurationMinutes}
+                      onChange={(e) => setUpdateLiveDurationMinutes(e.target.value)}
+                      className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border-2 border-rose-200 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-all outline-none"
+                      placeholder="Ex: 60"
+                    />
+                  </div>
+                </>
+              )}
+              {updateTypeFormData.type !== "labo" &&
+                updateTypeFormData.type !== "live_creator" && (
               <>
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5 sm:mb-2">
@@ -2549,6 +2722,36 @@ export default function SubscriptionsPage() {
         document.body
       )}
 
+      {changePlanSubscription ? (
+        <AdminChangePlanModal
+          open
+          subscription={changePlanSubscription}
+          plans={subscriptionTypes}
+          onClose={() => setChangePlanSubscription(null)}
+          onChanged={async () => {
+            setSuccess("Abonnement changé avec succès");
+            setTimeout(() => setSuccess(null), 3000);
+            await loadSubscriptions();
+            await notifyPendingUsersUpdated();
+          }}
+        />
+      ) : null}
+
+      {changePlanSubscription ? (
+        <AdminChangePlanModal
+          open
+          subscription={changePlanSubscription}
+          plans={subscriptionTypes}
+          onClose={() => setChangePlanSubscription(null)}
+          onChanged={async () => {
+            setSuccess("Abonnement changé avec succès");
+            setTimeout(() => setSuccess(null), 3000);
+            await loadSubscriptions();
+            await notifyPendingUsersUpdated();
+          }}
+        />
+      ) : null}
+
       {mounted && subscriptionToDelete && createPortal(
         <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
           <div
@@ -2629,6 +2832,92 @@ export default function SubscriptionsPage() {
   );
 }
 
+function isLikelyImagePath(filePath?: string): boolean {
+  return /\.(jpe?g|png|gif|webp|bmp)$/i.test(String(filePath || ""));
+}
+
+function PaperDocCard({
+  title,
+  filePath,
+  onOpen,
+}: {
+  title: string;
+  filePath?: string;
+  onOpen: () => void;
+}) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const showImage = isLikelyImagePath(filePath);
+
+  useEffect(() => {
+    if (!showImage || !filePath) {
+      setPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const load = async () => {
+      setPreviewLoading(true);
+      try {
+        const url = getMediaUrl(filePath);
+        if (!url) return;
+        const response = await apiFetch(url, { method: "GET", cache: "no-store" });
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      } catch {
+        if (!cancelled) setPreviewUrl(null);
+      } finally {
+        if (!cancelled) setPreviewLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [filePath, showImage]);
+
+  return (
+    <div className="border border-gray-200 rounded-lg p-4 sm:p-6">
+      <h4 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
+        <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
+        {title}
+      </h4>
+      {showImage ? (
+        <div className="mb-3 rounded-xl border border-gray-200 bg-gray-50 overflow-hidden min-h-[120px] flex items-center justify-center">
+          {previewLoading ? (
+            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          ) : previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={previewUrl}
+              alt={title}
+              className="max-h-64 w-full object-contain"
+            />
+          ) : (
+            <p className="text-sm text-gray-500 px-3 py-6 text-center">
+              Aperçu image indisponible — utilisez Voir
+            </p>
+          )}
+        </div>
+      ) : null}
+      <div className="flex gap-2 sm:gap-3">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="inline-flex items-center gap-2 px-4 sm:px-6 py-2 sm:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm sm:text-base w-full sm:w-auto justify-center"
+        >
+          <Eye className="w-4 h-4 sm:w-5 sm:h-5" />
+          Voir {showImage ? "l'image" : "le PDF"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const PLAN_AUDIENCE_OPTIONS: {
   value: SubscriptionAudience;
   label: string;
@@ -2637,6 +2926,12 @@ const PLAN_AUDIENCE_OPTIONS: {
 }[] = [
   { value: "supplier", label: "Fournisseur", hint: "Prix, durée, produits max et sponsors", icon: Truck },
   { value: "labo", label: "Laboratoire", hint: "Prix et durée uniquement", icon: FlaskConical },
+  {
+    value: "live_creator",
+    label: "Créateur live",
+    hint: "Nom, durée abonnement, lives inclus et durée live",
+    icon: Video,
+  },
 ];
 
 function PlanAudiencePicker({
@@ -2647,11 +2942,15 @@ function PlanAudiencePicker({
   onChange: (value: SubscriptionAudience) => void;
 }) {
   return (
-    <div>
+    <div className="w-full min-w-0">
       <p className="block text-sm font-semibold text-gray-700 mb-2">
         Type <span className="text-red-500">*</span>
       </p>
-      <div role="radiogroup" aria-label="Type d'abonnement" className="grid grid-cols-2 gap-2">
+      <div
+        role="radiogroup"
+        aria-label="Type d'abonnement"
+        className="flex flex-col gap-2 w-full min-w-0"
+      >
         {PLAN_AUDIENCE_OPTIONS.map((option) => {
           const Icon = option.icon;
           const selected = value === option.value;
@@ -2662,21 +2961,31 @@ function PlanAudiencePicker({
               role="radio"
               aria-checked={selected}
               onClick={() => onChange(option.value)}
-              className={`flex flex-col items-start gap-1 rounded-xl border-2 px-3 py-2.5 text-left transition-colors ${
+              className={`w-full min-w-0 flex items-start gap-3 rounded-xl border-2 px-3.5 py-3 text-left transition-colors overflow-hidden ${
                 selected
                   ? "border-blue-600 bg-blue-50"
                   : "border-gray-200 bg-white hover:border-blue-300"
               }`}
             >
               <span
-                className={`flex items-center gap-2 text-sm font-semibold ${
-                  selected ? "text-blue-700" : "text-gray-800"
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                  selected ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                {option.label}
+                <Icon className="h-4 w-4" />
               </span>
-              <span className="text-xs text-gray-500 leading-snug">{option.hint}</span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={`block text-sm font-semibold ${
+                    selected ? "text-blue-700" : "text-gray-800"
+                  }`}
+                >
+                  {option.label}
+                </span>
+                <span className="mt-0.5 block text-xs text-gray-500 leading-snug break-words">
+                  {option.hint}
+                </span>
+              </span>
             </button>
           );
         })}

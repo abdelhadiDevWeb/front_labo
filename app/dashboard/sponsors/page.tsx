@@ -17,6 +17,8 @@ import {
   AlertCircle,
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
+import ActiveSponsorsPanel from "@/components/admin/ActiveSponsorsPanel";
+import SponsorPaymentRequestsPanel from "@/components/admin/SponsorPaymentRequestsPanel";
 import {
   getAllSponsors,
   createSponsor,
@@ -182,7 +184,7 @@ export default function SponsorsPage() {
             Sponsorisations
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Packs sponsor (durée en jours et prix)
+            Packs VIP et confirmation des paiements main à main
           </p>
         </div>
         <button
@@ -196,6 +198,10 @@ export default function SponsorsPage() {
           <span className="text-sm font-semibold">Nouveau sponsor</span>
         </button>
       </div>
+
+      <SponsorPaymentRequestsPanel />
+
+      <ActiveSponsorsPanel />
 
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3 text-red-800">

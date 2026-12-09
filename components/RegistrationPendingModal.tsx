@@ -14,6 +14,8 @@ interface RegistrationPendingModalProps {
   withSubscription?: boolean;
   /** Free plan: nothing to pay, only the admin confirmation is pending. */
   freePlan?: boolean;
+  /** User already has an open request — do not imply a new submission. */
+  alreadyPending?: boolean;
   onClose?: () => void;
 }
 
@@ -24,6 +26,7 @@ export default function RegistrationPendingModal({
   selectedPlanName,
   withSubscription = true,
   freePlan = false,
+  alreadyPending = false,
   onClose,
 }: RegistrationPendingModalProps) {
   const router = useRouter();
@@ -59,23 +62,45 @@ export default function RegistrationPendingModal({
           </div>
 
           <div className="p-5 sm:p-6">
-            <p className="text-gray-700 mb-2 leading-relaxed">
-              Vos {documentLabel} ont été enregistrés avec succès.
-            </p>
-            {selectedPlanName && (
-              <p className="text-gray-700 mb-2 leading-relaxed">
-                Plan choisi : <strong>{selectedPlanName}</strong> —{" "}
-                {freePlan ? "gratuit." : "paiement en main propre."}
-              </p>
+            {alreadyPending ? (
+              <>
+                <p className="text-gray-700 mb-2 leading-relaxed">
+                  Votre demande est déjà en cours de traitement.
+                </p>
+                {selectedPlanName && (
+                  <p className="text-gray-700 mb-2 leading-relaxed">
+                    Plan demandé : <strong>{selectedPlanName}</strong>
+                    {freePlan ? " (gratuit)." : "."}
+                  </p>
+                )}
+                <p className="text-gray-700 mb-6 leading-relaxed">
+                  Vous avez déjà envoyé une demande à l&apos;administrateur.{" "}
+                  <strong>Vous ne pouvez pas en envoyer une autre</strong> tant
+                  qu&apos;elle n&apos;a pas été traitée.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-gray-700 mb-2 leading-relaxed">
+                  Vos {documentLabel} ont été enregistrés avec succès.
+                </p>
+                {selectedPlanName && (
+                  <p className="text-gray-700 mb-2 leading-relaxed">
+                    Plan choisi : <strong>{selectedPlanName}</strong> —{" "}
+                    {freePlan ? "gratuit." : "paiement en main propre."}
+                  </p>
+                )}
+                <p className="text-gray-700 mb-6 leading-relaxed">
+                  Vous devez maintenant attendre la dernière étape :{" "}
+                  <strong>
+                    {withSubscription && !freePlan
+                      ? "la confirmation de votre compte et le règlement de votre abonnement par l'administrateur"
+                      : "la confirmation de votre compte par l'administrateur"}
+                  </strong>
+                  .
+                </p>
+              </>
             )}
-            <p className="text-gray-700 mb-6 leading-relaxed">
-              Vous devez maintenant attendre la dernière étape :{" "}
-              <strong>
-                {withSubscription && !freePlan
-                  ? "la confirmation de votre compte et le règlement de votre abonnement par l'administrateur"
-                  : "la confirmation de votre compte par l'administrateur"}
-              </strong>.
-            </p>
             <p className="text-sm text-gray-500 mb-6">
               Vous recevrez une notification une fois que votre compte sera approuvé.
             </p>

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { getApiUrl, parseResponseJson } from "@/lib/api-config";
-import { validatePdfFile } from "@/lib/file-validation";
+import { DOCUMENT_FILE_ACCEPT, validateDocumentFile } from "@/lib/file-validation";
 import { validateOnboardingRedirect } from "@/lib/security";
 import { useOnboardingBackGuard } from "@/components/OnboardingBackGuard";
 import { uploadFormDataWithProgress } from "@/lib/upload-with-progress";
@@ -23,8 +23,8 @@ import RegistrationStepper from "@/components/RegistrationStepper";
 type DocField = "identity" | "agrement";
 
 const DOC_FIELDS: { field: DocField; label: string }[] = [
-  { field: "identity", label: "Pièce d'identité (PDF)" },
-  { field: "agrement", label: "L'agrément (PDF)" },
+  { field: "identity", label: "Pièce d'identité (PDF ou image)" },
+  { field: "agrement", label: "L'agrément (PDF ou image)" },
 ];
 
 const EMPTY_FILES: Record<DocField, File | null> = { identity: null, agrement: null };
@@ -120,7 +120,7 @@ function ClientUploadForm() {
       clearFile(field);
       return;
     }
-    const validation = await validatePdfFile(selected);
+    const validation = await validateDocumentFile(selected);
     if (!validation.valid) {
       setError(validation.error || "Fichier invalide");
       clearFile(field);
@@ -151,9 +151,9 @@ function ClientUploadForm() {
     for (const { field } of DOC_FIELDS) {
       const selected = files[field];
       if (!selected) continue;
-      const validation = await validatePdfFile(selected);
+      const validation = await validateDocumentFile(selected);
       if (!validation.valid) {
-        setError(validation.error || "Fichier PDF invalide");
+        setError(validation.error || "Fichier invalide");
         return;
       }
     }
@@ -276,7 +276,7 @@ function ClientUploadForm() {
             Étape 2/3 —{" "}
             {hasExistingDocs
               ? "Vous pouvez conserver vos documents ou les remplacer."
-              : "Envoyez votre pièce d'identité et votre agrément en PDF."}
+              : "Envoyez votre pièce d'identité et votre agrément (PDF ou image)."}
           </p>
         </div>
 
@@ -297,7 +297,7 @@ function ClientUploadForm() {
                     </p>
                     <p>
                       Pièce d&apos;identité et agrément : déjà envoyés. Pour en modifier un,
-                      choisissez un nouveau PDF ci-dessous. Sinon, continuez vers le choix du plan.
+                      choisissez un nouveau fichier (PDF ou image) ci-dessous. Sinon, continuez vers le choix du plan.
                     </p>
                   </div>
                 </div>
@@ -360,7 +360,9 @@ function ClientUploadForm() {
                           <p className="mb-2 text-sm text-gray-500 text-center">
                             <span className="font-semibold">
                               <span className="sm:hidden">
-                                {alreadySaved ? "Déjà envoyé — touchez pour remplacer" : "Touchez pour choisir un PDF"}
+                                {alreadySaved
+                                  ? "Déjà envoyé — touchez pour remplacer"
+                                  : "Touchez pour choisir PDF ou image"}
                               </span>
                               <span className="hidden sm:inline">
                                 {alreadySaved
@@ -370,11 +372,11 @@ function ClientUploadForm() {
                             </span>
                             <span className="hidden sm:inline"> ou glissez-déposez</span>
                           </p>
-                          <p className="text-xs text-gray-500">PDF uniquement (MAX. 5MB)</p>
+                          <p className="text-xs text-gray-500">PDF ou image (MAX. 5MB)</p>
                           <input
                             type="file"
                             name={`${field}-new`}
-                            accept="application/pdf,.pdf"
+                            accept={DOCUMENT_FILE_ACCEPT}
                             className="sr-only"
                             disabled={isLoading}
                             onChange={(e) => void onFileChange(field, e)}

@@ -50,8 +50,8 @@ export default function SuppliersPage() {
     if (!q) return suppliers;
     return suppliers.filter((s) =>
       `${s.firstName} ${s.lastName}`.toLowerCase().includes(q) ||
-      s.email.toLowerCase().includes(q) ||
-      s.address.toLowerCase().includes(q)
+      (s.email || "").toLowerCase().includes(q) ||
+      (s.address || "").toLowerCase().includes(q)
     );
   }, [query, suppliers]);
 
@@ -143,7 +143,9 @@ export default function SuppliersPage() {
                         <h3 className="font-bold text-gray-900 truncate text-lg">
                           {supplier.firstName} {supplier.lastName}
                         </h3>
-                        <p className="text-sm text-gray-500 truncate">{supplier.email}</p>
+                        {supplier.email ? (
+                          <p className="text-sm text-gray-500 truncate">{supplier.email}</p>
+                        ) : null}
                       </div>
                     </Link>
                     <button
@@ -170,10 +172,12 @@ export default function SuppliersPage() {
                     </span>
                   </div>
 
-                  <p className="text-sm text-gray-600 mb-4 line-clamp-2 flex items-start gap-2">
-                    <MapPin className="w-4 h-4 mt-0.5 text-gray-400 flex-shrink-0" />
-                    <span>{supplier.address}</span>
-                  </p>
+                  {supplier.address ? (
+                    <p className="text-sm text-gray-600 mb-4 line-clamp-2 flex items-start gap-2">
+                      <MapPin className="w-4 h-4 mt-0.5 text-gray-400 flex-shrink-0" />
+                      <span>{supplier.address}</span>
+                    </p>
+                  ) : null}
 
                   <Link
                     href={`/supplier/${supplier.id}`}

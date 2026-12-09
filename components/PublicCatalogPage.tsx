@@ -37,6 +37,7 @@ import { revealCatalogFilters } from "@/lib/catalog-filters";
 import { inStockFirst } from "@/lib/stock-order";
 import FamilleFilterInput from "@/components/FamilleFilterInput";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import BackButton from "@/components/BackButton";
 
@@ -640,43 +641,61 @@ export default function PublicCatalogPage({ kind }: { kind: CatalogKind }) {
                             {item.deliveryTime}
                           </div>
                         </div>
-                        <div className="flex gap-2 mt-auto pt-1">
-                          {kind === "machine" && (
+                        <div className="flex flex-col gap-2 mt-auto pt-1">
+                          <div className="flex gap-2">
+                            {kind === "machine" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (userRole === "client") {
+                                    addToCart({
+                                      id: item.id,
+                                      name: item.name,
+                                      price: item.price,
+                                      supplierId: item.supplier?.id || "",
+                                      itemType: "machine",
+                                    });
+                                    setCartOpen(true);
+                                  } else {
+                                    setLoginAlertOpen(true);
+                                  }
+                                }}
+                                disabled={item.quantity === 0}
+                                className="flex-1 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50"
+                              >
+                                <ShoppingCart className="w-4 h-4" />
+                                {item.quantity === 0 ? "Rupture" : "Réserver"}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => {
-                                if (userRole === "client") {
-                                  addToCart({
-                                    id: item.id,
-                                    name: item.name,
-                                    price: item.price,
-                                    supplierId: item.supplier?.id || "",
-                                    itemType: "machine",
-                                  });
-                                  setCartOpen(true);
-                                } else {
-                                  setLoginAlertOpen(true);
-                                }
-                              }}
-                              disabled={item.quantity === 0}
-                              className="flex-1 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50"
+                              onClick={() => setDetailsItem(item)}
+                              className={`py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 border-2 ${
+                                kind === "machine"
+                                  ? "flex-1 border-blue-600 text-blue-700 hover:bg-blue-50"
+                                  : "w-full border-amber-600 text-amber-800 hover:bg-amber-50"
+                              }`}
                             >
-                              <ShoppingCart className="w-4 h-4" />
-                              {item.quantity === 0 ? "Rupture" : "Réserver"}
+                              <Eye className="w-4 h-4" />
+                              Détails
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setDetailsItem(item)}
-                            className={`py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 border-2 ${
-                              kind === "machine"
-                                ? "flex-1 border-blue-600 text-blue-700 hover:bg-blue-50"
-                                : "w-full border-amber-600 text-amber-800 hover:bg-amber-50"
-                            }`}
-                          >
-                            <Eye className="w-4 h-4" />
-                            Détails
-                          </button>
+                          </div>
+                          {kind === "machine" && item.supplier?.id ? (
+                            <AskMachinePriceButton
+                              supplierId={item.supplier.id}
+                              machineId={item.id}
+                              machine={{
+                                name: item.name,
+                                brand: item.brand,
+                                category: item.category,
+                                sousCategory: item.sousCategory,
+                                deliveryTime: item.deliveryTime,
+                              }}
+                              compact
+                              onNeedLogin={() => setLoginAlertOpen(true)}
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-violet-600 bg-white py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                            />
+                          ) : null}
                         </div>
                       </div>
                     </div>

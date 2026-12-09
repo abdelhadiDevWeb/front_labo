@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Home, LayoutGrid, ShoppingCart, User } from "lucide-react";
+import { ClipboardList, Home, LayoutGrid, ShoppingBag, ShoppingCart, User, X } from "lucide-react";
 import CartPanel from "@/components/CartPanel";
 import { useCart } from "@/contexts/CartContext";
 import { getSessionRole } from "@/lib/api";
@@ -14,6 +14,7 @@ import { getReactNativeWebView } from "@/lib/security";
 const LAB_PATH_PREFIXES = [
   "/home",
   "/orders",
+  "/pre-reservations",
   "/statistics",
   "/profile",
   "/favorable",
@@ -59,8 +60,7 @@ const TABS: Tab[] = [
     key: "orders",
     label: "Réserves",
     icon: ClipboardList,
-    href: "/orders",
-    isActive: (p) => matchesPrefix(p, ["/orders"]),
+    isActive: (p) => matchesPrefix(p, ["/orders", "/pre-reservations"]),
   },
   { key: "cart", label: "Panier", icon: ShoppingCart, isActive: () => false },
   {
@@ -77,6 +77,7 @@ export default function LabBottomNav() {
   const { getTotalItems } = useCart();
   const [isLab, setIsLab] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  const [reservesOpen, setReservesOpen] = useState(false);
   /** The Expo app's SafeAreaView already pads the bottom inset around the WebView. */
   const [inApp, setInApp] = useState(false);
   const roleCheckedRef = useRef(false);
@@ -110,6 +111,7 @@ export default function LabBottomNav() {
 
   useEffect(() => {
     setCartOpen(false);
+    setReservesOpen(false);
   }, [pathname]);
 
   if (!visible) return null;
@@ -126,7 +128,12 @@ export default function LabBottomNav() {
         <ul className="mx-auto grid h-16 max-w-lg grid-cols-5">
           {TABS.map((tab) => {
             const Icon = tab.icon;
-            const active = tab.key === "cart" ? cartOpen : tab.isActive(pathname);
+            const active =
+              tab.key === "cart"
+                ? cartOpen
+                : tab.key === "orders"
+                  ? reservesOpen || tab.isActive(pathname)
+                  : tab.isActive(pathname);
             const content = (
               <>
                 <span
@@ -155,7 +162,20 @@ export default function LabBottomNav() {
 
             return (
               <li key={tab.key}>
-                {tab.href ? (
+                {tab.key === "orders" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCartOpen(false);
+                      setReservesOpen((open) => !open);
+                    }}
+                    className={itemClass}
+                    aria-expanded={reservesOpen}
+                    aria-label="Réserves"
+                  >
+                    {content}
+                  </button>
+                ) : tab.href ? (
                   <Link
                     href={tab.href}
                     className={itemClass}
@@ -166,7 +186,10 @@ export default function LabBottomNav() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setCartOpen(true)}
+                    onClick={() => {
+                      setReservesOpen(false);
+                      setCartOpen(true);
+                    }}
                     className={itemClass}
                     aria-label={`Panier${cartCount ? ` (${cartCount})` : ""}`}
                   >
@@ -178,6 +201,52 @@ export default function LabBottomNav() {
           })}
         </ul>
       </nav>
+
+      {reservesOpen ? (
+        <div className="fixed inset-0 z-[45] md:hidden" role="dialog" aria-modal="true" aria-label="Mes réserves">
+          <button
+            type="button"
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            aria-label="Fermer"
+            onClick={() => setReservesOpen(false)}
+          />
+          <div
+            className="absolute inset-x-0 bottom-16 mx-auto w-full max-w-lg rounded-t-2xl border border-gray-200 bg-white p-3 shadow-2xl"
+            style={inApp ? undefined : { marginBottom: "env(safe-area-inset-bottom)" }}
+          >
+            <div className="mb-2 flex items-center justify-between px-1">
+              <p className="text-sm font-semibold text-gray-900">Mes réserves</p>
+              <button
+                type="button"
+                onClick={() => setReservesOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-gray-500 active:bg-gray-100"
+                aria-label="Fermer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-2">
+              <Link
+                href="/orders"
+                onClick={() => setReservesOpen(false)}
+                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-blue-50/70 px-4 py-3 text-sm font-semibold text-blue-800 active:bg-blue-100"
+              >
+                <ShoppingBag className="h-5 w-5 shrink-0" />
+                Réservation
+              </Link>
+              <Link
+                href="/pre-reservations"
+                onClick={() => setReservesOpen(false)}
+                className="flex items-center gap-3 rounded-xl border border-gray-100 bg-amber-50/70 px-4 py-3 text-sm font-semibold text-amber-800 active:bg-amber-100"
+              >
+                <ClipboardList className="h-5 w-5 shrink-0" />
+                Pré-réservation
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <CartPanel isOpen={cartOpen} onClose={() => setCartOpen(false)} />
     </>
   );

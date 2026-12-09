@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [showWaitingAlert, setShowWaitingAlert] = useState(false);
+  const [waitingIsRenewalRequest, setWaitingIsRenewalRequest] = useState(false);
   const [showSubscriptionExpiredAlert, setShowSubscriptionExpiredAlert] = useState(false);
   const [formData, setFormData] = useState({
     email: "",
@@ -85,14 +86,20 @@ export default function LoginPage() {
 
           if (userRole === "admin" || userRole === "sou-admin") {
             go("/dashboard");
-          } else if (userRole === "supplier") {
+          } else if (userRole === "supplier_Onlylive") {
+            go("/dashboard-supplier/live");
+          } else if (userRole === "supplier" || userRole === "sou-admin-supplier") {
             go("/dashboard-supplier");
           } else {
             go("/home");
           }
         }, 400);
-      } else if (result.message === "account_not_activated") {
+      } else if (
+        result.message === "account_not_activated" ||
+        result.message === "subscription_request_pending"
+      ) {
         await logoutClient();
+        setWaitingIsRenewalRequest(result.message === "subscription_request_pending");
         setShowWaitingAlert(true);
       } else if (
         result.message === "subscription_expired" ||
@@ -100,7 +107,7 @@ export default function LoginPage() {
       ) {
         const role = result.data?.role;
         const renewPath =
-          role === "supplier"
+          role === "supplier" || role === "supplier_Onlylive"
             ? "/supplier/choose-subscription"
             : "/client/choose-subscription";
         setSuccess("Abonnement expiré — redirection vers le choix du plan...");
@@ -282,22 +289,40 @@ export default function LoginPage() {
                     <Clock className="w-8 h-8 text-yellow-600" />
                   </div>
                   <h3 className="text-2xl font-bold text-gray-900">
-                    En attente de confirmation
+                    {waitingIsRenewalRequest
+                      ? "Demande en cours"
+                      : "En attente de confirmation"}
                   </h3>
                 </div>
               </div>
 
               <div className="p-6">
-                <p className="text-gray-700 mb-2 leading-relaxed">
-                  Votre compte a été créé avec succès.
-                </p>
-                <p className="text-gray-700 mb-6 leading-relaxed">
-                  Vous devez attendre que{" "}
-                  <strong>
-                    l&apos;administrateur confirme votre compte et votre abonnement
-                  </strong>{" "}
-                  avant de pouvoir accéder à votre tableau de bord.
-                </p>
+                {waitingIsRenewalRequest ? (
+                  <>
+                    <p className="text-gray-700 mb-2 leading-relaxed">
+                      Votre demande est en cours de traitement.
+                    </p>
+                    <p className="text-gray-700 mb-6 leading-relaxed">
+                      Vous avez déjà envoyé une demande d&apos;abonnement à
+                      l&apos;administrateur.{" "}
+                      <strong>Vous ne pouvez pas en envoyer une autre</strong>{" "}
+                      tant que celle-ci n&apos;a pas été traitée.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-gray-700 mb-2 leading-relaxed">
+                      Votre compte a été créé avec succès.
+                    </p>
+                    <p className="text-gray-700 mb-6 leading-relaxed">
+                      Vous devez attendre que{" "}
+                      <strong>
+                        l&apos;administrateur confirme votre compte et votre abonnement
+                      </strong>{" "}
+                      avant de pouvoir accéder à votre tableau de bord.
+                    </p>
+                  </>
+                )}
                 <p className="text-sm text-gray-500 mb-6">
                   Vous recevrez une notification une fois que votre compte sera
                   approuvé.
@@ -306,8 +331,8 @@ export default function LoginPage() {
                 <div className="flex flex-col gap-3">
                   <button
                     onClick={() => {
-                      void performLogout(router, { redirectTo: "/home" });
                       setShowWaitingAlert(false);
+                      void performLogout(router, { redirectTo: "/home" });
                     }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl"
                   >
@@ -316,13 +341,13 @@ export default function LoginPage() {
                   </button>
                   <button
                     onClick={() => {
-                      void performLogout(router);
                       setShowWaitingAlert(false);
+                      void logoutClient();
                     }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-all duration-200"
                   >
                     <LogOut className="w-5 h-5" />
-                    <span>Se déconnecter</span>
+                    <span>Fermer</span>
                   </button>
                 </div>
               </div>
@@ -360,8 +385,8 @@ export default function LoginPage() {
                 <div className="flex flex-col gap-3">
                   <button
                     onClick={() => {
-                      void performLogout(router, { redirectTo: "/home" });
                       setShowSubscriptionExpiredAlert(false);
+                      void performLogout(router, { redirectTo: "/home" });
                     }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl"
                   >
@@ -370,8 +395,8 @@ export default function LoginPage() {
                   </button>
                   <button
                     onClick={() => {
-                      void performLogout(router);
                       setShowSubscriptionExpiredAlert(false);
+                      void logoutClient();
                     }}
                     className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-all duration-200"
                   >

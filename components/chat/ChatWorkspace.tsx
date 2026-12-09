@@ -30,6 +30,7 @@ import {
   Video,
 } from "lucide-react";
 import StartCallButton from "@/components/call/StartCallButton";
+import LoyalClientBadge from "@/components/LoyalClientBadge";
 
 type Theme = "blue" | "green";
 
@@ -421,8 +422,11 @@ export default function ChatWorkspace({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold text-gray-900">
-                        {c.peer?.name || "Conversation"}
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-semibold text-gray-900">
+                          {c.peer?.name || "Conversation"}
+                        </span>
+                        {c.isLoyalPeer ? <LoyalClientBadge compact /> : null}
                       </span>
                       <span className="shrink-0 text-[11px] text-gray-400">
                         {formatTime(c.lastMessage?.at)}
@@ -476,8 +480,11 @@ export default function ChatWorkspace({
                 {(selected.peer?.name || "?").slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-gray-900">
-                  {selected.peer?.name || "Conversation"}
+                <p className="flex flex-wrap items-center gap-1.5 font-semibold text-gray-900">
+                  <span className="truncate">
+                    {selected.peer?.name || "Conversation"}
+                  </span>
+                  {selected.isLoyalPeer ? <LoyalClientBadge compact /> : null}
                 </p>
                 {selected.peer?.email && (
                   <p className="truncate text-xs text-gray-500">

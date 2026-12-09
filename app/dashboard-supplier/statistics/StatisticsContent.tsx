@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -46,6 +47,8 @@ import { collectPdfCharts } from "@/lib/pdf-report-charts";
 import SupplierBuyersStatsSection from "@/components/supplier/SupplierBuyersStatsSection";
 import ExpandableValue from "@/components/ExpandableValue";
 
+type StatsView = "global" | "by-client";
+
 const PERIODS: Array<{ id: StatsPeriod; label: string; hint: string }> = [
   { id: "1m", label: "Ce mois", hint: "Mois en cours" },
   { id: "3m", label: "3 mois", hint: "Trimestre glissant" },
@@ -68,6 +71,14 @@ ChartJS.register(
 );
 
 export default function SupplierStatisticsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const buyerFromUrl = searchParams.get("buyer");
+  const viewFromUrl = searchParams.get("view");
+
+  const [statsView, setStatsView] = useState<StatsView>(() =>
+    viewFromUrl === "by-client" || Boolean(buyerFromUrl) ? "by-client" : "global"
+  );
   const [statistics, setStatistics] = useState<DetailedSupplierStatistics | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedPeriod, setSelectedPeriod] = useState<StatsPeriod>("1m");
@@ -79,6 +90,21 @@ export default function SupplierStatisticsPage() {
   const reportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (viewFromUrl === "by-client" || buyerFromUrl) {
+      setStatsView("by-client");
+    }
+  }, [viewFromUrl, buyerFromUrl]);
+
+  const switchView = (next: StatsView) => {
+    setStatsView(next);
+    if (next === "by-client") {
+      router.replace("/dashboard-supplier/statistics?view=by-client", { scroll: false });
+    } else {
+      router.replace("/dashboard-supplier/statistics", { scroll: false });
+    }
+  };
+
+  useEffect(() => {
     void (async () => {
       const profileRes = await getProfile();
       if (profileRes.success && profileRes.data) {
@@ -88,6 +114,7 @@ export default function SupplierStatisticsPage() {
   }, []);
 
   useEffect(() => {
+    if (statsView !== "global") return;
     const loadStatistics = async () => {
       setIsLoading(true);
       const result = await getSupplierDetailedStatistics(selectedPeriod);
@@ -99,7 +126,7 @@ export default function SupplierStatisticsPage() {
       setIsLoading(false);
     };
     void loadStatistics();
-  }, [selectedPeriod]);
+  }, [selectedPeriod, statsView]);
 
   const handleDownloadPdf = async () => {
     if (!statistics || statistics.totalOrders === 0 || pdfBusy) return;
@@ -428,44 +455,93 @@ export default function SupplierStatisticsPage() {
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold mb-2">Statistiques Détaillées</h1>
               <p className="text-green-100">
-                Analysez vos performances
-                {statistics?.periodRangeLabel
-                  ? ` — ${statistics.periodRangeLabel}`
-                  : " et optimisez vos ventes"}
+                {statsView === "by-client"
+                  ? "Historique et graphiques par laboratoire client"
+                  : `Analysez vos performances${
+                      statistics?.periodRangeLabel
+                        ? ` — ${statistics.periodRangeLabel}`
+                        : " et optimisez vos ventes"
+                    }`}
               </p>
             </div>
           </div>
+          {statsView === "global" ? (
+            <button
+              type="button"
+              onPointerDown={() => {
+                if (canExport && !pdfBusy && !isLoading) setPdfPressed(true);
+              }}
+              onPointerUp={() => setPdfPressed(false)}
+              onPointerLeave={() => {
+                if (!pdfBusy) setPdfPressed(false);
+              }}
+              onClick={() => void handleDownloadPdf()}
+              disabled={!canExport || pdfBusy || isLoading}
+              aria-busy={pdfBusy}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-md transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-green-600 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
+                pdfDone
+                  ? "bg-green-100 text-green-900 scale-[0.98]"
+                  : pdfPressed || pdfBusy
+                    ? "bg-green-200 text-green-950 scale-[0.94] shadow-inner"
+                    : "bg-white text-green-800 hover:bg-green-50 hover:shadow-lg active:scale-[0.94] active:bg-green-100 active:shadow-inner"
+              }`}
+            >
+              {pdfBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : pdfDone ? (
+                <Check className="w-4 h-4 text-green-700" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              {pdfHeaderLabel}
+            </button>
+          ) : null}
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Type de statistiques"
+          className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 rounded-2xl bg-black/15"
+        >
           <button
             type="button"
-            onPointerDown={() => {
-              if (canExport && !pdfBusy && !isLoading) setPdfPressed(true);
-            }}
-            onPointerUp={() => setPdfPressed(false)}
-            onPointerLeave={() => {
-              if (!pdfBusy) setPdfPressed(false);
-            }}
-            onClick={() => void handleDownloadPdf()}
-            disabled={!canExport || pdfBusy || isLoading}
-            aria-busy={pdfBusy}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-md transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-green-600 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
-              pdfDone
-                ? "bg-green-100 text-green-900 scale-[0.98]"
-                : pdfPressed || pdfBusy
-                  ? "bg-green-200 text-green-950 scale-[0.94] shadow-inner"
-                  : "bg-white text-green-800 hover:bg-green-50 hover:shadow-lg active:scale-[0.94] active:bg-green-100 active:shadow-inner"
+            role="tab"
+            aria-selected={statsView === "global"}
+            onClick={() => switchView("global")}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+              statsView === "global"
+                ? "bg-white text-green-900 shadow-md"
+                : "text-white/90 hover:bg-white/10"
             }`}
           >
-            {pdfBusy ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : pdfDone ? (
-              <Check className="w-4 h-4 text-green-700" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            {pdfHeaderLabel}
+            <BarChart3 className="w-4 h-4" />
+            Vue globale
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statsView === "by-client"}
+            onClick={() => switchView("by-client")}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+              statsView === "by-client"
+                ? "bg-white text-green-900 shadow-md"
+                : "text-white/90 hover:bg-white/10"
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            Statistique par client
           </button>
         </div>
       </div>
+
+      {statsView === "by-client" ? (
+        <SupplierBuyersStatsSection
+          profile={profile}
+          initialBuyerId={buyerFromUrl}
+          standalone
+        />
+      ) : (
+      <div className="space-y-6">
 
       {/* Period selector */}
       <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 shadow-sm">
@@ -533,7 +609,7 @@ export default function SupplierStatisticsPage() {
           <p className="text-gray-600">Erreur lors du chargement des statistiques</p>
         </div>
       ) : (
-      <>
+      <div className="space-y-6">
       {/* Key Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         <div className="bg-white rounded-xl p-6 shadow-lg border border-gray-100 hover:shadow-xl transition-all">
@@ -888,8 +964,8 @@ export default function SupplierStatisticsPage() {
             </div>
             <div className="h-80" data-pdf-chart="Top clients par montant dépensé">
               <Bar data={topCustomersBarConfig} options={barChartOptions} />
-              </div>
-        </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -903,7 +979,7 @@ export default function SupplierStatisticsPage() {
             <div>
               <h2 className="text-xl font-bold text-gray-900">Meilleurs Produits (Ventes Détaillées)</h2>
               <p className="text-sm text-gray-500">Vos produits les plus vendus avec statistiques complètes</p>
-      </div>
+            </div>
           </div>
           
           <div className="overflow-x-auto">
@@ -990,14 +1066,14 @@ export default function SupplierStatisticsPage() {
                     {statistics.bestProducts.reduce((sum, p) => sum + p.orders, 0)}
                   </p>
                 </div>
-                    </div>
-                  </div>
-            
+              </div>
+            </div>
+
             <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-4">
               <div className="flex items-center gap-3">
                 <div className="bg-green-500 p-2 rounded-lg">
                   <DollarSign className="w-5 h-5 text-white" />
-                  </div>
+                </div>
                 <div>
                   <p className="text-sm text-gray-600">Revenus Totaux</p>
                   <p className="text-xl font-bold text-gray-900">
@@ -1009,8 +1085,6 @@ export default function SupplierStatisticsPage() {
           </div>
         </div>
       )}
-
-      <SupplierBuyersStatsSection profile={profile} />
 
       {/* Export CTA */}
       <div className="rounded-2xl border border-green-100 bg-gradient-to-r from-green-50 to-emerald-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1054,7 +1128,9 @@ export default function SupplierStatisticsPage() {
           {pdfCtaLabel}
         </button>
       </div>
-      </>
+      </div>
+      )}
+      </div>
       )}
     </div>
   );

@@ -23,11 +23,23 @@ import {
   EyeOff,
   Heart,
   Building2,
+  Camera,
+  Loader2,
+  Upload,
 } from "lucide-react";
-import { checkAuthSession, getProfile, updateProfile, updatePassword, getDevices, Device } from "@/lib/api";
+import {
+  checkAuthSession,
+  getProfile,
+  updateProfile,
+  updatePassword,
+  getDevices,
+  uploadClientProfileImage,
+  Device,
+} from "@/lib/api";
 import { validateStrongPassword } from "@/lib/password-validation";
 import { performLogout } from "@/lib/perform-logout";
 import BackButton from "@/components/BackButton";
+import { getMediaUrl } from "@/lib/media-url";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -42,6 +54,10 @@ export default function ProfilePage() {
   const [successMessage, setSuccessMessage] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [devices, setDevices] = useState<Device[]>([]);
+  const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   const [userData, setUserData] = useState({
     firstName: "",
@@ -82,8 +98,47 @@ export default function ProfilePage() {
         phone: result.data.phone || "",
         address: result.data.address || "",
       });
+      setProfileImage(
+        result.data.profileImage ? getMediaUrl(result.data.profileImage) : null
+      );
     }
     setIsLoading(false);
+  };
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setErrorMessage("Seules les images sont acceptées");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMessage("L'image ne doit pas dépasser 5 Mo");
+      return;
+    }
+    setSelectedImage(file);
+    setImagePreview(URL.createObjectURL(file));
+    setErrorMessage("");
+  };
+
+  const handleImageUpload = async () => {
+    if (!selectedImage) return;
+    setIsUploadingImage(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+    const result = await uploadClientProfileImage(selectedImage);
+    if (result.success && result.data?.image) {
+      setProfileImage(getMediaUrl(result.data.image));
+      setSelectedImage(null);
+      setImagePreview(null);
+      setSuccessMessage("Photo de profil mise à jour");
+      window.dispatchEvent(new CustomEvent("profileImageUpdated"));
+      setTimeout(() => setSuccessMessage(""), 3000);
+    } else {
+      setErrorMessage(result.message || "Échec de l'upload de la photo");
+    }
+    setIsUploadingImage(false);
   };
 
   const loadDevices = async () => {
@@ -189,8 +244,20 @@ export default function ProfilePage() {
             label={<span>Retour</span>}
           />
           <div className="flex items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-blue-600 to-cyan-500 rounded-2xl flex items-center justify-center shadow-lg transform hover:scale-105 transition-transform">
-              <User className="w-6 h-6 sm:w-8 sm:h-8 text-white" />
+            <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 shadow-lg">
+              {profileImage ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={profileImage}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  onError={() => setProfileImage(null)}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <User className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Mon Profil</h1>
@@ -284,6 +351,76 @@ export default function ProfilePage() {
         {/* Profile Tab */}
         {activeTab === "profile" && (
           <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-lg sm:shadow-2xl p-4 sm:p-8 border border-gray-200 animate-fade-in-up animation-delay-300">
+            <div className="mb-8 flex flex-col sm:flex-row items-center gap-5 rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 to-cyan-50 p-5">
+              <div className="relative">
+                <div className="h-28 w-28 overflow-hidden rounded-full border-4 border-white shadow-lg bg-gradient-to-br from-blue-600 to-cyan-500">
+                  {imagePreview || profileImage ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={imagePreview || profileImage || ""}
+                      alt="Photo de profil"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center">
+                      <User className="h-12 w-12 text-white" />
+                    </div>
+                  )}
+                </div>
+                <label className="absolute bottom-0 right-0 cursor-pointer rounded-full bg-white p-2.5 shadow-md hover:bg-gray-50">
+                  <Camera className="h-4 w-4 text-blue-600" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleImageSelect}
+                  />
+                </label>
+              </div>
+              <div className="min-w-0 flex-1 text-center sm:text-left">
+                <h3 className="text-lg font-bold text-gray-900">
+                  {userData.firstName} {userData.lastName}
+                </h3>
+                <p className="text-sm text-gray-600">
+                  Photo visible pour les fournisseurs et l&apos;administration
+                </p>
+                {selectedImage ? (
+                  <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <span className="rounded-full bg-white px-3 py-1 text-xs text-gray-700 border border-gray-200">
+                      {selectedImage.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleImageUpload()}
+                      disabled={isUploadingImage}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      {isUploadingImage ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      Enregistrer la photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedImage(null);
+                        setImagePreview(null);
+                      }}
+                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700"
+                    >
+                      Annuler
+                    </button>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-gray-500">
+                    Cliquez sur l&apos;icône caméra pour choisir une image (max 5 Mo)
+                  </p>
+                )}
+              </div>
+            </div>
+
             <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
               <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Informations personnelles</h2>
               {!isEditing ? (

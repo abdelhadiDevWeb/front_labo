@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { verifySessionStatus } from "@/lib/api";
 
 /** Pages that need a logged-in user (admin, supplier and lab spaces). */
@@ -28,11 +28,17 @@ const HIDE_ATTR = "data-session-check";
  */
 export default function SessionGuard() {
   const pathname = usePathname() || "";
+  const router = useRouter();
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
 
   useEffect(() => {
     let checking = false;
+
+    const goLogin = (path: string) => {
+      // Soft nav — avoids a full document reload of /login after logout/back.
+      router.replace(`/login?next=${encodeURIComponent(path)}`);
+    };
 
     const check = async (hideWhileChecking: boolean) => {
       const path = window.location.pathname;
@@ -43,7 +49,7 @@ export default function SessionGuard() {
       try {
         const status = await verifySessionStatus();
         if (status === "invalid") {
-          window.location.replace(`/login?next=${encodeURIComponent(path)}`);
+          goLogin(path);
           return;
         }
       } finally {
@@ -69,7 +75,7 @@ export default function SessionGuard() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.documentElement.removeAttribute(HIDE_ATTR);
     };
-  }, []);
+  }, [router]);
 
   // Client-side navigation into a private space (e.g. history.back inside the app).
   useEffect(() => {
@@ -77,13 +83,13 @@ export default function SessionGuard() {
     let cancelled = false;
     void verifySessionStatus().then((status) => {
       if (!cancelled && status === "invalid" && pathRef.current === pathname) {
-        window.location.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [pathname]);
+  }, [pathname, router]);
 
   return null;
 }

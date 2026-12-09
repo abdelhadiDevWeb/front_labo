@@ -27,11 +27,13 @@ import {
   FileText,
   ExternalLink,
   FlaskConical,
+  HandCoins,
   Layers,
   Upload,
   Video,
   Cpu,
   Wrench,
+  FileImage,
 } from "lucide-react";
 import SupplierCatalogSearchSelect, {
   type SupplierCatalogOption,
@@ -52,6 +54,8 @@ import {
   createSubscriptionSponsorProduct,
   SponsorPlan,
   SponsorProductRecord,
+  SponsorPaymentMethod,
+  SponsorItemType,
   SubscriptionSponsorQuota,
   verifySponsorProductPayment,
   resumeSponsorPayment,
@@ -65,6 +69,7 @@ import AppLoadingScreen from "@/components/AppLoadingScreen";
 import ExpandableValue from "@/components/ExpandableValue";
 
 type MarketplaceKind = "product" | "machine" | "service";
+type SponsorKind = SponsorItemType;
 
 interface MarketplaceItem {
   id: string;
@@ -220,7 +225,10 @@ function PublicitePageContent() {
   const [selectedVipOption, setSelectedVipOption] = useState<SupplierCatalogOption | null>(null);
   const [selectedSubscriptionOption, setSelectedSubscriptionOption] =
     useState<SupplierCatalogOption | null>(null);
-  const [sponsorItemKind, setSponsorItemKind] = useState<MarketplaceKind>("product");
+  const [vipPaymentMethod, setVipPaymentMethod] =
+    useState<SponsorPaymentMethod>("hand_to_hand");
+  const [sponsorItemKind, setSponsorItemKind] = useState<SponsorKind>("product");
+  const [sponsorTitle, setSponsorTitle] = useState("");
   const [isCreatingSponsor, setIsCreatingSponsor] = useState(false);
   const [isCreatingSubscriptionSponsor, setIsCreatingSubscriptionSponsor] = useState(false);
   const [resumingPaymentId, setResumingPaymentId] = useState<string | null>(null);
@@ -264,10 +272,11 @@ function PublicitePageContent() {
               sponsorResult.data.sponsorProducts
                 .filter(
                   (s) =>
-                    s.isActive ||
-                    (s.payment_status && new Date(s.end_time) > new Date())
+                    s.id_product &&
+                    (s.isActive ||
+                      (s.payment_status && new Date(s.end_time) > new Date()))
                 )
-                .map((s) => s.id_product)
+                .map((s) => s.id_product as string)
             ),
           ]);
         }
@@ -402,7 +411,12 @@ function PublicitePageContent() {
 
   const handleCreateSubscriptionSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSubscriptionProductId) return;
+    const isFiche = sponsorItemKind === "fiche";
+    if (!isFiche && !selectedSubscriptionProductId) return;
+    if (isFiche && !sponsorImageFile) {
+      setSponsorError("Uploadez une image pour la fiche sponsor");
+      return;
+    }
 
     setIsCreatingSubscriptionSponsor(true);
     setSponsorError(null);
@@ -410,9 +424,12 @@ function PublicitePageContent() {
 
     try {
       const result = await createSubscriptionSponsorProduct({
-        id_product: selectedSubscriptionProductId,
+        id_product: isFiche ? null : selectedSubscriptionProductId,
         itemType: sponsorItemKind,
-        ...sponsorMediaPayload(),
+        title: isFiche ? sponsorTitle.trim() || "Fiche sponsor" : null,
+        ...(isFiche
+          ? { imageFile: sponsorImageFile, videoFile: null, imagePath: null, videoPath: null }
+          : sponsorMediaPayload()),
       });
 
       if (result.success) {
@@ -430,6 +447,7 @@ function PublicitePageContent() {
         );
         setShowSubscriptionSponsorModal(false);
         resetSponsorMedia();
+        setSponsorTitle("");
         if (result.data?.quota) {
           setSubscriptionQuota(result.data.quota);
         }
@@ -447,7 +465,13 @@ function PublicitePageContent() {
 
   const handleCreateSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPlanId || !selectedProductId) return;
+    const isFiche = sponsorItemKind === "fiche";
+    if (!selectedPlanId) return;
+    if (!isFiche && !selectedProductId) return;
+    if (isFiche && !sponsorImageFile) {
+      setSponsorError("Uploadez une image pour la fiche sponsor");
+      return;
+    }
 
     setIsCreatingSponsor(true);
     setSponsorError(null);
@@ -456,19 +480,39 @@ function PublicitePageContent() {
     try {
       const result = await createSponsorProduct({
         id_plan_sponsor: selectedPlanId,
-        id_product: selectedProductId,
+        id_product: isFiche ? null : selectedProductId,
         itemType: sponsorItemKind,
-        ...sponsorMediaPayload(),
+        title: isFiche ? sponsorTitle.trim() || "Fiche sponsor" : null,
+        payment_method: vipPaymentMethod,
+        ...(isFiche
+          ? { imageFile: sponsorImageFile, videoFile: null, imagePath: null, videoPath: null }
+          : sponsorMediaPayload()),
       });
 
-      if (result.success && result.data?.checkoutUrl) {
-        const safeUrl = validateCheckoutUrl(result.data.checkoutUrl);
-        if (!safeUrl) {
-          setSponsorError("URL de paiement invalide");
+      if (result.success) {
+        if (vipPaymentMethod === "hand_to_hand") {
+          setSponsorSuccess(
+            result.message ||
+              "Demande envoyée — votre publicité VIP sera activée après confirmation du paiement en main propre par l'administrateur."
+          );
+          setShowVipSponsorModal(false);
+          resetSponsorMedia();
+          setSponsorTitle("");
+          setVipPaymentMethod("hand_to_hand");
+          await loadSponsorData();
           return;
         }
-        window.location.href = safeUrl;
-        return;
+
+        const checkoutUrl = result.data?.checkoutUrl;
+        if (checkoutUrl) {
+          const safeUrl = validateCheckoutUrl(checkoutUrl);
+          if (!safeUrl) {
+            setSponsorError("URL de paiement invalide");
+            return;
+          }
+          window.location.href = safeUrl;
+          return;
+        }
       }
 
       setSponsorError(result.message || "Impossible de créer la publicité");
@@ -523,6 +567,15 @@ function PublicitePageContent() {
       return { label: "Actif", className: "bg-green-100 text-green-800" };
     }
     if (!record.payment_status) {
+      if (record.payment_method === "hand_to_hand") {
+        if (record.request_status === "rejected") {
+          return { label: "Refusée", className: "bg-red-100 text-red-800" };
+        }
+        return {
+          label: "En attente confirmation admin",
+          className: "bg-amber-100 text-amber-800",
+        };
+      }
       return { label: "En attente de paiement", className: "bg-amber-100 text-amber-800" };
     }
     if (new Date(record.end_time) > new Date()) {
@@ -542,7 +595,12 @@ function PublicitePageContent() {
   );
 
   const pendingProductIdSet = useMemo(
-    () => new Set(pendingSponsorProducts.map((record) => record.id_product)),
+    () =>
+      new Set(
+        pendingSponsorProducts
+          .map((record) => record.id_product)
+          .filter((id): id is string => Boolean(id))
+      ),
     [pendingSponsorProducts]
   );
 
@@ -555,18 +613,24 @@ function PublicitePageContent() {
   );
 
   const sponsorItemsForKind = useMemo(
-    () => itemsAvailableForSponsor.filter((item) => item.kind === sponsorItemKind),
+    () =>
+      sponsorItemKind === "fiche"
+        ? []
+        : itemsAvailableForSponsor.filter((item) => item.kind === sponsorItemKind),
     [itemsAvailableForSponsor, sponsorItemKind]
   );
 
-  const sponsorKindTotal = marketplaceItems.filter((item) => item.kind === sponsorItemKind).length;
+  const sponsorKindTotal =
+    sponsorItemKind === "fiche"
+      ? 0
+      : marketplaceItems.filter((item) => item.kind === sponsorItemKind).length;
 
   const sponsorHistoryByProduct = useMemo(() => {
     const grouped = new Map<
       string,
       {
         groupKey: string;
-        itemType: MarketplaceKind;
+        itemType: SponsorKind;
         productName: string;
         productImage?: string;
         history: SponsorProductRecord[];
@@ -574,8 +638,11 @@ function PublicitePageContent() {
     >();
 
     for (const record of sponsorProducts) {
-      const itemType: MarketplaceKind = record.itemType || "product";
-      const groupKey = `${itemType}:${record.id_product}`;
+      const itemType: SponsorKind = record.itemType || "product";
+      const groupKey =
+        itemType === "fiche"
+          ? `fiche:${record.id}`
+          : `${itemType}:${record.id_product || record.id}`;
       const existing = grouped.get(groupKey);
       if (existing) {
         existing.history.push(record);
@@ -585,8 +652,15 @@ function PublicitePageContent() {
           itemType,
           productName:
             record.product?.name ||
-            (itemType === "machine" ? "Machine" : itemType === "service" ? "Service" : "Produit"),
-          productImage: record.product?.images?.[0],
+            record.title ||
+            (itemType === "machine"
+              ? "Machine"
+              : itemType === "service"
+                ? "Service"
+                : itemType === "fiche"
+                  ? "Fiche sponsor"
+                  : "Produit"),
+          productImage: record.image || record.product?.images?.[0],
           history: [record],
         });
       }
@@ -637,11 +711,12 @@ function PublicitePageContent() {
   };
 
   const openVipSponsorModal = () => {
-    const kind: MarketplaceKind = "product";
-    setSponsorItemKind(kind);
+    setSponsorItemKind("product");
     setSelectedPlanId(sponsorPlans[0]?.id || "");
     setSelectedProductId("");
     setSelectedVipOption(null);
+    setVipPaymentMethod("hand_to_hand");
+    setSponsorTitle("");
     resetSponsorMedia();
     setSponsorMediaType("image");
     setSponsorError(null);
@@ -649,17 +724,17 @@ function PublicitePageContent() {
   };
 
   const openSubscriptionSponsorModal = () => {
-    const kind: MarketplaceKind = "product";
-    setSponsorItemKind(kind);
+    setSponsorItemKind("product");
     setSelectedSubscriptionProductId("");
     setSelectedSubscriptionOption(null);
+    setSponsorTitle("");
     resetSponsorMedia();
     setSponsorMediaType("image");
     setSponsorError(null);
     setShowSubscriptionSponsorModal(true);
   };
 
-  const handleSponsorKindChange = (kind: MarketplaceKind, modal: "vip" | "subscription") => {
+  const handleSponsorKindChange = (kind: SponsorKind, modal: "vip" | "subscription") => {
     setSponsorItemKind(kind);
     if (modal === "vip") {
       setSelectedProductId("");
@@ -668,7 +743,9 @@ function PublicitePageContent() {
       setSelectedSubscriptionProductId("");
       setSelectedSubscriptionOption(null);
     }
+    setSponsorTitle("");
     resetSponsorMedia();
+    setSponsorMediaType("image");
   };
 
   const kindOfLabel = (kind: MarketplaceKind) =>
@@ -917,15 +994,23 @@ function PublicitePageContent() {
     service: marketplaceItems.filter((i) => i.kind === "service").length,
   };
 
-  const kindLabel = (kind: MarketplaceKind) =>
-    kind === "product" ? "Produit" : kind === "machine" ? "Machine" : "Service";
+  const kindLabel = (kind: SponsorKind | MarketplaceKind) =>
+    kind === "product"
+      ? "Produit"
+      : kind === "machine"
+        ? "Machine"
+        : kind === "service"
+          ? "Service"
+          : "Fiche sponsor";
 
-  const kindBadgeClass = (kind: MarketplaceKind) =>
+  const kindBadgeClass = (kind: SponsorKind | MarketplaceKind) =>
     kind === "product"
       ? "bg-green-100 text-green-700"
       : kind === "machine"
         ? "bg-green-100 text-green-700"
-        : "bg-amber-100 text-amber-800";
+        : kind === "service"
+          ? "bg-amber-100 text-amber-800"
+          : "bg-rose-100 text-rose-800";
 
   const kindSectionClass = (kind: MarketplaceKind) =>
     kind === "product"
@@ -953,6 +1038,69 @@ function PublicitePageContent() {
     }
   };
 
+  const renderFicheSponsorFields = () => {
+    const previewUrl = sponsorImageFile ? sponsorImagePreview : null;
+    return (
+      <div className="space-y-4 rounded-xl border border-rose-200 bg-rose-50/40 p-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">
+            Titre de la fiche (optionnel)
+          </label>
+          <input
+            type="text"
+            value={sponsorTitle}
+            onChange={(e) => setSponsorTitle(e.target.value.slice(0, 120))}
+            maxLength={120}
+            placeholder="Ex. Promo laboratoire — printemps"
+            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">
+            Image de la fiche <span className="text-red-500">*</span>
+          </label>
+          <p className="text-xs text-gray-500 mb-3">
+            Publicité image seule — non liée à un produit, une machine ou un service.
+          </p>
+          {previewUrl ? (
+            <div className="relative mb-3 overflow-hidden rounded-xl border border-gray-200 bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={previewUrl} alt="Aperçu fiche" className="h-40 w-full object-contain" />
+              <button
+                type="button"
+                onClick={clearSponsorImage}
+                className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
+                aria-label="Retirer l'image"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-rose-300 bg-white px-4 py-6 text-sm font-semibold text-rose-800 hover:bg-rose-50">
+            <Upload className="h-5 w-5" />
+            {sponsorImageFile ? "Changer l'image" : "Uploader une image"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                e.target.value = "";
+                if (!file) return;
+                setSponsorImageFile(file);
+                setSponsorImagePath("");
+                setSponsorImagePreview(URL.createObjectURL(file));
+                setSponsorVideoFile(null);
+                setSponsorVideoPath("");
+                setSponsorVideoPreview(null);
+              }}
+            />
+          </label>
+        </div>
+      </div>
+    );
+  };
+
   const renderSponsorItemPicker = (modal: "vip" | "subscription") => {
     const isVip = modal === "vip";
     const selectedId = isVip ? selectedProductId : selectedSubscriptionProductId;
@@ -972,6 +1120,7 @@ function PublicitePageContent() {
         : sponsorItemKind === "service"
           ? "un service"
           : "un produit";
+    const isFiche = sponsorItemKind === "fiche";
 
     return (
       <>
@@ -979,9 +1128,15 @@ function PublicitePageContent() {
           <label className="block text-sm font-semibold text-gray-700 mb-2">
             Que voulez-vous mettre en publicité ? <span className="text-red-500">*</span>
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(["product", "machine", "service"] as MarketplaceKind[]).map((kind) => {
-              const Icon = kind === "product" ? FlaskConical : kind === "machine" ? Cpu : Wrench;
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(
+              [
+                { kind: "product", label: "Produit", Icon: FlaskConical },
+                { kind: "machine", label: "Machine", Icon: Cpu },
+                { kind: "service", label: "Service", Icon: Wrench },
+                { kind: "fiche", label: "Fiche", Icon: FileImage },
+              ] as const
+            ).map(({ kind, label, Icon }) => {
               const selected = sponsorItemKind === kind;
               return (
                 <button
@@ -995,38 +1150,44 @@ function PublicitePageContent() {
                   }`}
                 >
                   <Icon className="w-5 h-5" />
-                  {kind === "product" ? "Produit" : kind === "machine" ? "Machine" : "Service"}
+                  {label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">
-            {kindName} à mettre en publicité <span className="text-red-500">*</span>
-          </label>
-          <SupplierCatalogSearchSelect
-            kind={sponsorItemKind}
-            value={selectedId}
-            selectedLabel={selectedOption?.name}
-            onChange={(id, option) => {
-              setSelectedId(id);
-              setSelectedOption(option);
-              resetSponsorMedia();
-            }}
-            excludeIds={[...activeProductIdSet, ...pendingProductIdSet]}
-            placeholder={`Rechercher ${kindArticle}…`}
-            emptyLabel={`Aucun ${kindName.toLowerCase()} disponible`}
-            focusRingClassName={focusClass}
-          />
-          <p className="text-xs text-gray-500 mt-2">
-            Tapez un nom ou une marque — la recherche se fait sur le serveur. Les éléments déjà
-            en publicité (active ou en attente) sont exclus automatiquement.
-          </p>
-        </div>
+        {isFiche ? (
+          renderFicheSponsorFields()
+        ) : (
+          <>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                {kindName} à mettre en publicité <span className="text-red-500">*</span>
+              </label>
+              <SupplierCatalogSearchSelect
+                kind={sponsorItemKind}
+                value={selectedId}
+                selectedLabel={selectedOption?.name}
+                onChange={(id, option) => {
+                  setSelectedId(id);
+                  setSelectedOption(option);
+                  resetSponsorMedia();
+                }}
+                excludeIds={[...activeProductIdSet, ...pendingProductIdSet]}
+                placeholder={`Rechercher ${kindArticle}…`}
+                emptyLabel={`Aucun ${kindName.toLowerCase()} disponible`}
+                focusRingClassName={focusClass}
+              />
+              <p className="text-xs text-gray-500 mt-2">
+                Tapez un nom ou une marque — la recherche se fait sur le serveur. Les éléments déjà
+                en publicité (active ou en attente) sont exclus automatiquement.
+              </p>
+            </div>
 
-        {selectedId ? renderSponsorMediaFields(selectedId, selectedOption) : null}
+            {selectedId ? renderSponsorMediaFields(selectedId, selectedOption) : null}
+          </>
+        )}
       </>
     );
   };
@@ -1146,21 +1307,25 @@ function PublicitePageContent() {
           {pendingSponsor && !activeSponsor && (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl">
               <p className="text-xs text-amber-900 mb-2">
-                Paiement en attente — {pendingSponsor.price.toLocaleString("fr-FR")} DA
+                {pendingSponsor.payment_method === "hand_to_hand"
+                  ? `Main à main — en attente de confirmation admin (${pendingSponsor.price.toLocaleString("fr-FR")} DA)`
+                  : `Paiement en attente — ${pendingSponsor.price.toLocaleString("fr-FR")} DA`}
               </p>
-              <button
-                type="button"
-                onClick={() => void handleCompletePayment(pendingSponsor.id)}
-                disabled={resumingPaymentId === pendingSponsor.id}
-                className="w-full px-3 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {resumingPaymentId === pendingSponsor.id ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CreditCard className="w-4 h-4" />
-                )}
-                Compléter le paiement
-              </button>
+              {pendingSponsor.payment_method !== "hand_to_hand" && (
+                <button
+                  type="button"
+                  onClick={() => void handleCompletePayment(pendingSponsor.id)}
+                  disabled={resumingPaymentId === pendingSponsor.id}
+                  className="w-full px-3 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {resumingPaymentId === pendingSponsor.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="w-4 h-4" />
+                  )}
+                  Compléter le paiement
+                </button>
+              )}
             </div>
           )}
 
@@ -1316,7 +1481,7 @@ function PublicitePageContent() {
             )}
         </div>
 
-        {/* VIP sponsor (paid via Chargily) */}
+        {/* VIP sponsor (online or hand-to-hand) */}
         <div className="bg-white rounded-2xl shadow-lg border border-purple-200 p-4 sm:p-6 space-y-5 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
             <div className="min-w-0">
@@ -1325,8 +1490,7 @@ function PublicitePageContent() {
                 Publicité VIP
               </h2>
               <p className="text-xs sm:text-sm text-gray-600 mt-1">
-                Mettez en avant vos produits, machines ou services avec un pack VIP et payez en ligne
-                via Chargily
+                Pack VIP — paiement en ligne (Chargily) ou en main propre (confirmé par l&apos;admin)
               </p>
             </div>
             <button
@@ -1371,21 +1535,29 @@ function PublicitePageContent() {
                         : record.time === 1
                           ? "jour"
                           : "jours"}
+                      {record.payment_method === "hand_to_hand" ? " · Main à main" : ""}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleCompletePayment(record.id)}
-                    disabled={resumingPaymentId === record.id}
-                    className="w-full sm:w-auto min-h-10 sm:min-h-0 shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50 whitespace-nowrap"
-                  >
-                    {resumingPaymentId === record.id ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <CreditCard className="w-4 h-4" />
-                    )}
-                    Compléter le paiement
-                  </button>
+                  {record.payment_method === "hand_to_hand" ? (
+                    <span className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 bg-amber-100 text-amber-900 rounded-lg text-sm font-semibold whitespace-nowrap">
+                      <HandCoins className="w-4 h-4" />
+                      En attente admin
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCompletePayment(record.id)}
+                      disabled={resumingPaymentId === record.id}
+                      className="w-full sm:w-auto min-h-10 sm:min-h-0 shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {resumingPaymentId === record.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CreditCard className="w-4 h-4" />
+                      )}
+                      Compléter le paiement
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -1485,25 +1657,31 @@ function PublicitePageContent() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        {pendingRecord && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleCompletePayment(pendingRecord.id);
-                            }}
-                            disabled={resumingPaymentId === pendingRecord.id}
-                            aria-label="Compléter le paiement"
-                            className="inline-flex items-center justify-center gap-1 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-2 py-1 bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50"
-                          >
-                            {resumingPaymentId === pendingRecord.id ? (
-                              <Loader2 className="w-4 h-4 sm:w-3 sm:h-3 animate-spin" />
-                            ) : (
-                              <CreditCard className="w-4 h-4 sm:w-3 sm:h-3" />
-                            )}
-                            <span className="hidden sm:inline">Compléter</span>
-                          </button>
-                        )}
+                        {pendingRecord &&
+                          (pendingRecord.payment_method === "hand_to_hand" ? (
+                            <span className="inline-flex items-center justify-center gap-1 px-2 py-1 bg-amber-100 text-amber-900 rounded-lg text-xs font-semibold">
+                              <HandCoins className="w-3 h-3" />
+                              <span className="hidden sm:inline">Attente admin</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleCompletePayment(pendingRecord.id);
+                              }}
+                              disabled={resumingPaymentId === pendingRecord.id}
+                              aria-label="Compléter le paiement"
+                              className="inline-flex items-center justify-center gap-1 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-2 py-1 bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-amber-700 active:bg-amber-800 disabled:opacity-50"
+                            >
+                              {resumingPaymentId === pendingRecord.id ? (
+                                <Loader2 className="w-4 h-4 sm:w-3 sm:h-3 animate-spin" />
+                              ) : (
+                                <CreditCard className="w-4 h-4 sm:w-3 sm:h-3" />
+                              )}
+                              <span className="hidden sm:inline">Compléter</span>
+                            </button>
+                          ))}
                         {activeRecord && (
                           <span className="px-2 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-green-100 text-green-800">
                             Actif
@@ -1599,21 +1777,27 @@ function PublicitePageContent() {
                                     </span>
                                   </td>
                                   <td className="py-2 px-3 text-right">
-                                    {!record.payment_status && (
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleCompletePayment(record.id)}
-                                        disabled={resumingPaymentId === record.id}
-                                        className="inline-flex items-center gap-1 px-2 py-1 bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-amber-700 disabled:opacity-50"
-                                      >
-                                        {resumingPaymentId === record.id ? (
-                                          <Loader2 className="w-3 h-3 animate-spin" />
-                                        ) : (
-                                          <CreditCard className="w-3 h-3" />
-                                        )}
-                                        Compléter le paiement
-                                      </button>
-                                    )}
+                                    {!record.payment_status &&
+                                      (record.payment_method === "hand_to_hand" ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-900 rounded-lg text-xs font-semibold">
+                                          <HandCoins className="w-3 h-3" />
+                                          Attente admin
+                                        </span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleCompletePayment(record.id)}
+                                          disabled={resumingPaymentId === record.id}
+                                          className="inline-flex items-center gap-1 px-2 py-1 bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-amber-700 disabled:opacity-50"
+                                        >
+                                          {resumingPaymentId === record.id ? (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          ) : (
+                                            <CreditCard className="w-3 h-3" />
+                                          )}
+                                          Compléter le paiement
+                                        </button>
+                                      ))}
                                   </td>
                                 </tr>
                               );
@@ -1689,21 +1873,27 @@ function PublicitePageContent() {
                                       Voir la vidéo
                                     </a>
                                   ) : null}
-                                  {!record.payment_status && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleCompletePayment(record.id)}
-                                      disabled={resumingPaymentId === record.id}
-                                      className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-600 text-xs font-semibold text-white active:bg-amber-700 disabled:opacity-50"
-                                    >
-                                      {resumingPaymentId === record.id ? (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                      ) : (
-                                        <CreditCard className="w-4 h-4" />
-                                      )}
-                                      Compléter le paiement
-                                    </button>
-                                  )}
+                                  {!record.payment_status &&
+                                    (record.payment_method === "hand_to_hand" ? (
+                                      <span className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-100 text-xs font-semibold text-amber-900">
+                                        <HandCoins className="w-4 h-4" />
+                                        Attente admin
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCompletePayment(record.id)}
+                                        disabled={resumingPaymentId === record.id}
+                                        className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-600 text-xs font-semibold text-white active:bg-amber-700 disabled:opacity-50"
+                                      >
+                                        {resumingPaymentId === record.id ? (
+                                          <Loader2 className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                          <CreditCard className="w-4 h-4" />
+                                        )}
+                                        Compléter le paiement
+                                      </button>
+                                    ))}
                                 </div>
                               )}
                             </div>
@@ -1765,9 +1955,60 @@ function PublicitePageContent() {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">
+                    Type de paiement <span className="text-red-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setVipPaymentMethod("hand_to_hand")}
+                      className={`flex items-start gap-3 p-4 rounded-xl border-2 text-left transition-colors ${
+                        vipPaymentMethod === "hand_to_hand"
+                          ? "border-purple-500 bg-purple-50"
+                          : "border-gray-200 hover:border-gray-300"
+                      }`}
+                    >
+                      <HandCoins
+                        className={`w-5 h-5 mt-0.5 shrink-0 ${
+                          vipPaymentMethod === "hand_to_hand" ? "text-purple-600" : "text-gray-400"
+                        }`}
+                      />
+                      <span>
+                        <span className="block font-semibold text-gray-900">Main à main</span>
+                        <span className="block text-xs text-gray-500 mt-0.5">
+                          Payez en main propre — l&apos;admin active votre publicité après confirmation
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVipPaymentMethod("online")}
+                      className={`flex items-start gap-3 p-4 rounded-xl border-2 text-left transition-colors ${
+                        vipPaymentMethod === "online"
+                          ? "border-purple-500 bg-purple-50"
+                          : "border-gray-200 hover:border-gray-300"
+                      }`}
+                    >
+                      <CreditCard
+                        className={`w-5 h-5 mt-0.5 shrink-0 ${
+                          vipPaymentMethod === "online" ? "text-purple-600" : "text-gray-400"
+                        }`}
+                      />
+                      <span>
+                        <span className="block font-semibold text-gray-900">En ligne (Chargily)</span>
+                        <span className="block text-xs text-gray-500 mt-0.5">
+                          EDAHABIA / CIB — redirection immédiate vers le paiement
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
                 {selectedPlanId && (
                   <div className="p-4 bg-purple-50 border border-purple-200 rounded-xl text-sm text-purple-900">
-                    Vous serez redirigé vers Chargily pour payer en ligne (EDAHABIA / CIB).
+                    {vipPaymentMethod === "hand_to_hand"
+                      ? "Une demande sera envoyée à l'administrateur. Votre publicité VIP sera activée après confirmation du paiement en main propre."
+                      : "Vous serez redirigé vers Chargily pour payer en ligne (EDAHABIA / CIB)."}
                   </div>
                 )}
                 <div className="flex gap-3 pt-2">
@@ -1784,16 +2025,24 @@ function PublicitePageContent() {
                   <button
                     type="submit"
                     disabled={
-                      isCreatingSponsor || !selectedPlanId || !selectedProductId
+                      isCreatingSponsor ||
+                      !selectedPlanId ||
+                      (sponsorItemKind === "fiche"
+                        ? !sponsorImageFile
+                        : !selectedProductId)
                     }
                     className="flex-1 px-4 py-3 bg-purple-600 text-white rounded-xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2"
                   >
                     {isCreatingSponsor ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : vipPaymentMethod === "hand_to_hand" ? (
+                      <HandCoins className="w-4 h-4" />
                     ) : (
                       <CreditCard className="w-4 h-4" />
                     )}
-                    Payer avec Chargily
+                    {vipPaymentMethod === "hand_to_hand"
+                      ? "Demander (main à main)"
+                      : "Payer avec Chargily"}
                   </button>
                 </div>
               </form>
@@ -1877,8 +2126,10 @@ function PublicitePageContent() {
                     type="submit"
                     disabled={
                       isCreatingSubscriptionSponsor ||
-                      !selectedSubscriptionProductId ||
-                      !subscriptionQuota?.canCreateSubscriptionSponsor
+                      !subscriptionQuota?.canCreateSubscriptionSponsor ||
+                      (sponsorItemKind === "fiche"
+                        ? !sponsorImageFile
+                        : !selectedSubscriptionProductId)
                     }
                     className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2"
                   >

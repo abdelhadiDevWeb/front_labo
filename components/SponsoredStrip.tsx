@@ -18,16 +18,17 @@ function shuffleArray<T>(items: T[]): T[] {
 }
 
 function StripTile({ product }: { product: SponsoredPublicProduct }) {
-  const image = product.images?.[0] ? getMediaUrl(product.images[0]) : null;
+  const image = (product.sponsorImage || product.images?.[0])
+    ? getMediaUrl(product.sponsorImage || product.images![0])
+    : null;
   const priceLabel = formatCatalogPriceDa(product.price, 0);
+  const href = catalogItemHref(product.itemType, product.id);
+  const className =
+    "group relative block h-full w-full overflow-hidden bg-slate-200";
+  const style = { height: 70 } as const;
 
-  return (
-    <Link
-      href={catalogItemHref(product.itemType, product.id)}
-      className="group relative block h-full w-full overflow-hidden bg-slate-200"
-      style={{ height: 70 }}
-      aria-label={product.name}
-    >
+  const body = (
+    <>
       {image ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -47,12 +48,28 @@ function StripTile({ product }: { product: SponsoredPublicProduct }) {
         aria-hidden
       />
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center pb-2 opacity-0 transition-all duration-300 translate-y-2 group-hover:translate-y-0 group-hover:opacity-100">
-        <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-white backdrop-blur-[2px] drop-shadow">
-          {priceLabel}
-        </span>
-      </div>
-    </Link>
+      {href ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center pb-2 opacity-0 transition-all duration-300 translate-y-2 group-hover:translate-y-0 group-hover:opacity-100">
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-white backdrop-blur-[2px] drop-shadow">
+            {priceLabel}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link href={href} className={className} style={style} aria-label={product.name}>
+        {body}
+      </Link>
+    );
+  }
+
+  return (
+    <div className={className} style={style} aria-label={product.name}>
+      {body}
+    </div>
   );
 }
 

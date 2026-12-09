@@ -23,6 +23,7 @@ import {
   Menu,
   X,
   ShoppingBag,
+  ClipboardList,
   Building2,
   Bell,
   MessageCircle,
@@ -38,9 +39,11 @@ import LoginAlert from "@/components/LoginAlert";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import {
   HomeDesktopNavMenus,
+  LabReservesHoverMenu,
   HomeMobileNavMenus,
 } from "@/components/HomeNavMenus";
-import { getSessionRole, getAllProducts, PublicProduct, PublicCatalogItem, getPublicMachines, getPublicServices, getNotifications, markNotificationAsRead, markAllNotificationsAsRead, NotificationData, createProblem, getProfile, ClientData, saveFcmToken, getPublicCategories, Category, checkAuthSession } from "@/lib/api";
+import { getSessionRole, getAllProducts, PublicProduct, PublicCatalogItem, getPublicMachines, getPublicServices, getNotifications, markNotificationAsRead, markAllNotificationsAsRead, NotificationData, createProblem, getProfile, ClientData, saveFcmToken, getPublicCategories, Category, checkAuthSession, SupportMentionUser } from "@/lib/api";
+import SupportMentionTextarea from "@/components/SupportMentionTextarea";
 import { getReactNativeWebView, isAllowedPostMessageOrigin, postMessageToNative } from "@/lib/security";
 import { performLogout } from "@/lib/perform-logout";
 import { useCart } from "@/contexts/CartContext";
@@ -50,6 +53,8 @@ import { getMediaUrl } from "@/lib/media-url";
 import UniqueDataFields from "@/components/UniqueDataFields";
 import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogLocationBanner from "@/components/CatalogLocationBanner";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 import {
   getUniqueDataTitle,
   productToUniqueData,
@@ -130,6 +135,7 @@ export default function HomePage() {
     phone: "",
     message: "",
   });
+  const [supportMention, setSupportMention] = useState<SupportMentionUser | null>(null);
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSuccess, setSupportSuccess] = useState(false);
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
@@ -424,6 +430,52 @@ export default function HomePage() {
           });
         }
       });
+
+      socket.on("liveUpdated", async (data: {
+        liveId?: string;
+        topic?: string;
+        event?: string;
+        message?: string;
+        notificationId?: string;
+        href?: string;
+      }) => {
+        await loadNotifications();
+
+        const title =
+          data.event === "cancelled"
+            ? "Live annulé"
+            : data.event === "started"
+              ? "Live en cours"
+              : data.event === "ended"
+                ? "Live terminé"
+                : "Live mis à jour";
+        const watchHref =
+          data.href ||
+          (data.liveId ? `/live/${data.liveId}/watch` : "/live");
+
+        if ("Notification" in window && Notification.permission === "granted") {
+          const browserNotif = new Notification(title, {
+            body: data.message || data.topic || "Un live a changé",
+            icon: "/favicon.ico",
+            tag: data.liveId ? `live-${data.liveId}` : "live-update",
+          });
+          browserNotif.onclick = () => {
+            window.focus();
+            browserNotif.close();
+            // Direct open for started lives; otherwise open live list/detail
+            window.location.assign(
+              data.event === "started" || data.event === "updated"
+                ? watchHref
+                : "/live"
+            );
+          };
+        }
+
+        // If the live just started, jump straight into the room when the lab confirms
+        if (data.event === "started" && data.liveId) {
+          // Soft prompt via toast already covered by notification bell reload
+        }
+      });
     });
 
     return () => {
@@ -437,7 +489,15 @@ export default function HomePage() {
     setShowNotifications(false);
     setNotifications((prev) => prev.filter((n) => n._id !== notification._id));
     setUnreadCount((prev) => Math.max(0, prev - 1));
-    router.push("/orders");
+    router.push(
+      notification.type === "live_update"
+        ? notification.refId
+          ? `/live/${notification.refId}/watch`
+          : "/live"
+        : notification.type === "pre_reservation"
+          ? "/pre-reservations"
+          : "/orders"
+    );
 
     // Mark as read in background
     void markNotificationAsRead(notification._id).catch(() => {});
@@ -467,6 +527,7 @@ export default function HomePage() {
         email: supportFormData.email.trim(),
         phone: supportFormData.phone.trim(),
         message: supportFormData.message.trim(),
+        mentionedUserId: supportMention?.id || null,
       });
 
       if (result.success) {
@@ -477,6 +538,7 @@ export default function HomePage() {
           phone: isAuthenticated && userData ? (userData.phone || "") : "",
           message: "",
         });
+        setSupportMention(null);
         setTimeout(() => {
           setShowSupportModal(false);
           setSupportSuccess(false);
@@ -660,11 +722,7 @@ export default function HomePage() {
                 <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-blue-600 transition-all duration-300 group-hover:w-full"></span>
               </Link>
               {isAuthReady && isAuthenticated && isClientUser && (
-                <Link href="/orders" className="text-gray-700 hover:text-blue-600 transition-all duration-200 font-medium text-sm uppercase tracking-wide relative group flex items-center gap-2">
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Mes Réserves</span>
-                  <span className="absolute bottom-0 left-0 w-0 h-0.5 bg-blue-600 transition-all duration-300 group-hover:w-full"></span>
-                </Link>
+                <LabReservesHoverMenu />
               )}
             </div>
             <div className="flex items-center gap-3">
@@ -736,6 +794,8 @@ export default function HomePage() {
                                         ? "bg-gradient-to-br from-blue-600 to-cyan-600"
                                         : notification.type === "new_order"
                                         ? "bg-gradient-to-br from-green-600 to-emerald-600"
+                                        : notification.type === "live_update"
+                                        ? "bg-gradient-to-br from-rose-600 to-orange-500"
                                         : "bg-gradient-to-br from-gray-600 to-gray-700"
                                     }`}>
                                       {notification.type === "order_status" ? (
@@ -754,6 +814,12 @@ export default function HomePage() {
                                               ? "Mise à jour de réserve" 
                                               : notification.type === "new_order"
                                               ? "Nouvelle réserve"
+                                              : notification.type === "live_update"
+                                              ? /démarré|en cours|Rejoignez/i.test(
+                                                  notification.message || ""
+                                                )
+                                                ? "Live en cours — rejoindre"
+                                                : "Mise à jour live"
                                               : "Notification système"}
                                       </p>
                                           {notification.idSender && typeof notification.idSender === 'object' && (
@@ -850,10 +916,24 @@ export default function HomePage() {
                   Contact
                 </Link>
                 {isAuthReady && isAuthenticated && isClientUser && (
-                  <Link href="/orders" onClick={() => setMobileMenuOpen(false)} className="text-gray-700 hover:text-blue-600 transition-colors font-medium py-2 flex items-center gap-2">
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Mes Réserves</span>
-                  </Link>
+                  <>
+                    <Link
+                      href="/orders"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="text-gray-700 hover:text-blue-600 transition-colors font-medium py-2 flex items-center gap-2"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Réservation</span>
+                    </Link>
+                    <Link
+                      href="/pre-reservations"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="text-gray-700 hover:text-amber-700 transition-colors font-medium py-2 flex items-center gap-2"
+                    >
+                      <ClipboardList className="w-4 h-4" />
+                      <span>Pré-réservation</span>
+                    </Link>
+                  </>
                 )}
                 {isAuthenticated && isClientUser ? (
                   <>
@@ -1650,13 +1730,13 @@ export default function HomePage() {
                           </span>
                         </div>
                         {product.quantity === 0 && (
-                          <div className="absolute top-3 left-3">
-                            <span className="px-3 py-1 bg-red-500 text-white rounded-full text-xs font-semibold">
-                              Rupture de stock
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                        <div className="absolute top-3 left-3">
+                          <StockAvailabilityBadge
+                            available={product.quantity > 0}
+                            variant="button"
+                            className="px-3 py-1 text-xs shadow-sm"
+                          />
+                        </div>
                     </Link>
 
                     {/* Content Section */}
@@ -1680,6 +1760,9 @@ export default function HomePage() {
                                 Certifie
                               </span>
                             )}
+                            {product.supplier.usesFacturation ? (
+                              <FacturationBadge compact />
+                            ) : null}
                           </Link>
                         </SupplierNameGate>
                       )}
@@ -1793,6 +1876,13 @@ export default function HomePage() {
                         Machine
                       </span>
                     </div>
+                      <div className="absolute top-3 left-3">
+                        <StockAvailabilityBadge
+                          available={machine.quantity > 0}
+                          variant="button"
+                          className="px-3 py-1 text-xs shadow-sm"
+                        />
+                      </div>
                     <div className="p-5 space-y-3 flex-1 flex flex-col">
                       <h3 className="text-lg font-bold text-gray-900 line-clamp-2 group-hover:text-blue-600">
                         {displayName}
@@ -1804,39 +1894,57 @@ export default function HomePage() {
                         hidePrices={!userRole}
                       />
                       <div className="mt-auto flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isClientUser) {
-                              addToCart({
-                                id: machine.id,
-                                name: displayName,
-                                price: machine.price,
-                                supplierId: machine.supplier?.id || "",
-                                itemType: "machine",
-                              });
-                              setCartOpen(true);
-                            } else {
-                              setLoginAlertOpen(true);
+                      <div className="mt-auto flex flex-col gap-2">
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isClientUser) {
+                                addToCart({
+                                  id: machine.id,
+                                  name: displayName,
+                                  price: machine.price,
+                                  supplierId: machine.supplier?.id || "",
+                                  itemType: "machine",
+                                });
+                                setCartOpen(true);
+                              } else {
+                                setLoginAlertOpen(true);
+                              }
+                            }}
+                            disabled={machine.quantity === 0}
+                            className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                          >
+                            <ShoppingCart className="w-4 h-4" />
+                            {machine.quantity === 0 ? "Rupture" : "Réserver"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCatalogDetails({ item: machine, kind: "machine" })
                             }
-                          }}
-                          disabled={machine.quantity === 0}
-                          className="flex-1 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                        >
-                          <ShoppingCart className="w-4 h-4" />
-                          {machine.quantity === 0 ? "Rupture" : "Réserver"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCatalogDetails({ item: machine, kind: "machine" })
-                          }
-                          className="px-4 py-2.5 border-2 border-blue-600 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 flex items-center justify-center gap-2 transition-colors"
-                        >
-                          <Eye className="w-4 h-4" />
-                          Détails
-                        </button>
-                      </div>
+                            className="px-4 py-2.5 border-2 border-blue-600 text-blue-700 rounded-xl font-semibold hover:bg-blue-50 flex items-center justify-center gap-2 transition-colors"
+                          >
+                            <Eye className="w-4 h-4" />
+                            Détails
+                          </button>
+                        </div>
+                        {machine.supplier?.id ? (
+                          <AskMachinePriceButton
+                            supplierId={machine.supplier.id}
+                            machineId={machine.id}
+                            machine={{
+                              name: displayName,
+                              brand: machine.brand,
+                              category: machine.category,
+                              sousCategory: machine.sousCategory,
+                              deliveryTime: machine.deliveryTime,
+                            }}
+                            compact
+                            onNeedLogin={() => setLoginAlertOpen(true)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-violet-600 bg-white py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                          />
+                        ) : null}
                     </div>
                   </div>
                 );
@@ -2012,6 +2120,7 @@ export default function HomePage() {
               message: "",
             });
           }
+          setSupportMention(null);
           setShowSupportModal(true);
         }}
         className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 bg-gradient-to-r from-blue-600 to-cyan-600 text-white p-3 sm:p-4 rounded-full shadow-2xl hover:shadow-blue-500/50 transition-all duration-300 transform hover:scale-110"
@@ -2126,15 +2235,23 @@ export default function HomePage() {
                   <label htmlFor="support-message" className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">
                     Message <span className="text-red-500">*</span>
                   </label>
-                  <textarea
+                  <SupportMentionTextarea
                     id="support-message"
                     required
                     rows={4}
+                    audience="suppliers"
                     value={supportFormData.message}
-                    onChange={(e) => setSupportFormData({ ...supportFormData, message: e.target.value })}
+                    onChange={(message) => setSupportFormData({ ...supportFormData, message })}
+                    mentionedUserId={supportMention?.id || null}
+                    onMentionChange={setSupportMention}
                     className="w-full px-3 sm:px-4 py-2.5 sm:py-3 text-sm sm:text-base border border-gray-300 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all resize-none"
-                    placeholder="Décrivez votre problème ou votre question..."
+                    placeholder="Décrivez votre problème… Tapez @ pour choisir un fournisseur"
                   />
+                  {supportMention ? (
+                    <p className="mt-1 text-xs text-blue-700">
+                      Mention : <span className="font-medium">{supportMention.name}</span> (fournisseur)
+                    </p>
+                  ) : null}
                 </div>
 
                 {/* Submit Button */}

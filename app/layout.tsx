@@ -2,9 +2,11 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/contexts/CartContext";
+import { PreReserveProvider } from "@/contexts/PreReserveContext";
 import CallProviderGate from "@/components/CallProviderGate";
 import ChunkLoadRecovery from "@/components/ChunkLoadRecovery";
 import LabBottomNav from "@/components/LabBottomNav";
+import PreReservePanel from "@/components/PreReservePanel";
 import SessionGuard from "@/components/SessionGuard";
 import NavigationTracker from "@/components/NavigationTracker";
 import {
@@ -176,13 +178,16 @@ export default function RootLayout({
           }}
         />
         <CartProvider>
-          <CallProviderGate>
-            <ChunkLoadRecovery />
-            <SessionGuard />
-            <NavigationTracker />
-            {children}
-            <LabBottomNav />
-          </CallProviderGate>
+          <PreReserveProvider>
+            <CallProviderGate>
+              <ChunkLoadRecovery />
+              <SessionGuard />
+              <NavigationTracker />
+              {children}
+              <LabBottomNav />
+              <PreReservePanel />
+            </CallProviderGate>
+          </PreReserveProvider>
         </CartProvider>
       </body>
     </html>

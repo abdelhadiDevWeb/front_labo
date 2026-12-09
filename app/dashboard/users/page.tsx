@@ -26,6 +26,7 @@ import {
 } from "@/lib/api";
 import { isSouAdminRole } from "@/lib/admin-access";
 import ExpandableValue from "@/components/ExpandableValue";
+import { getMediaUrl } from "@/lib/media-url";
 
 const ACTION_TONES = {
   amber: "border-amber-200 bg-amber-50 text-amber-600 hover:border-amber-500 hover:bg-amber-500 hover:text-white focus-visible:ring-amber-400",
@@ -301,15 +302,21 @@ export default function UsersPage() {
 
   const renderUserCard = (user: AdminUser) => {
     const isSupplier = user.role === "supplier";
+    const avatarUrl = user.profileImage ? getMediaUrl(user.profileImage) : null;
     return (
       <div key={user.id} className="p-4 space-y-3">
         <div className="flex items-start gap-3">
           <div
-            className={`flex-shrink-0 h-10 w-10 rounded-full flex items-center justify-center text-white font-semibold bg-gradient-to-br ${
+            className={`flex-shrink-0 h-10 w-10 overflow-hidden rounded-full flex items-center justify-center text-white font-semibold bg-gradient-to-br ${
               isSupplier ? "from-blue-600 to-cyan-600" : "from-blue-500 to-cyan-600"
             }`}
           >
-            {user.firstName.charAt(0)}
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              user.firstName.charAt(0)
+            )}
           </div>
           <div className="min-w-0 flex-1 space-y-0.5">
             <ExpandableValue
@@ -494,8 +501,17 @@ export default function UsersPage() {
                         <tr key={user.id} className="hover:bg-blue-50/40 transition-colors">
                           <td className="px-3 sm:px-4 py-2.5 whitespace-nowrap">
                             <div className="flex items-center min-w-0">
-                              <div className="flex-shrink-0 h-9 w-9 bg-gradient-to-br from-blue-500 to-cyan-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
-                                {user.firstName.charAt(0)}
+                              <div className="flex-shrink-0 h-9 w-9 overflow-hidden bg-gradient-to-br from-blue-500 to-cyan-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
+                                {user.profileImage ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={getMediaUrl(user.profileImage) || ""}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  user.firstName.charAt(0)
+                                )}
                               </div>
                               <div className="ml-3 min-w-0">
                                 <div className="text-sm font-medium text-slate-900 truncate max-w-[12rem]">
@@ -599,8 +615,17 @@ export default function UsersPage() {
                         <tr key={user.id} className="hover:bg-blue-50/40 transition-colors">
                           <td className="px-3 sm:px-4 py-2.5 whitespace-nowrap">
                             <div className="flex items-center min-w-0">
-                              <div className="flex-shrink-0 h-9 w-9 bg-gradient-to-br from-blue-600 to-cyan-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
-                                {user.firstName.charAt(0)}
+                              <div className="flex-shrink-0 h-9 w-9 overflow-hidden bg-gradient-to-br from-blue-600 to-cyan-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
+                                {user.profileImage ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={getMediaUrl(user.profileImage) || ""}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  user.firstName.charAt(0)
+                                )}
                               </div>
                               <div className="ml-3 min-w-0">
                                 <div className="text-sm font-medium text-slate-900 truncate max-w-[12rem]">

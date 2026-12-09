@@ -919,8 +919,12 @@ export default function AddProductPage() {
       }
 
       if (result.success) {
+        const created = Number(result.data?.created ?? result.data?.imported ?? 0);
+        const updated = Number(result.data?.updated ?? 0);
         setSuccess(
-          `Importation réussie ! ${result.data.imported} ${itemLabel} importé(s) sur ${result.data.total}`
+          updated > 0
+            ? `Importation réussie ! ${created} créé(s), ${updated} mis à jour (même nom) sur ${result.data.total}`
+            : `Importation réussie ! ${result.data.imported} ${itemLabel} importé(s) sur ${result.data.total}`
         );
         setExcelFile(null);
         setImageFiles([]);
@@ -2350,10 +2354,22 @@ export default function AddProductPage() {
                         {row.catgory_name || "Catégorie"}
                         {row.sou_catgory_name ? ` → ${row.sou_catgory_name}` : ""}
                       </p>
-                      <p className="text-xs text-gray-500">
-                        {row.itemsCount} élément{row.itemsCount > 1 ? "s" : ""} créé
-                        {row.itemsCount > 1 ? "s" : ""}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                        <span>
+                          {row.itemsCount} élément{row.itemsCount > 1 ? "s" : ""}
+                        </span>
+                        {(row.createdCount ?? row.itemsCount) > 0 && (
+                          <span className="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">
+                            {row.createdCount ?? row.itemsCount} créé
+                            {(row.createdCount ?? row.itemsCount) > 1 ? "s" : ""}
+                          </span>
+                        )}
+                        {(row.updatedCount ?? 0) > 0 && (
+                          <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                            {row.updatedCount} mis à jour
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -2413,6 +2429,10 @@ export default function AddProductPage() {
                             : viewingHistory.type === "machine"
                               ? "machine(s)"
                               : "service(s)"
+                        }${
+                          (viewingHistory.updatedCount ?? 0) > 0
+                            ? ` · ${viewingHistory.createdCount ?? 0} créé(s), ${viewingHistory.updatedCount} mis à jour`
+                            : ""
                         }`}
                   </p>
                 </div>
@@ -2481,9 +2501,20 @@ export default function AddProductPage() {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-gray-900">
-                              {pickItemName(item)}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-semibold text-gray-900">
+                                {pickItemName(item)}
+                              </p>
+                              {item.wasUpdated ? (
+                                <span className="inline-flex shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                                  Mis à jour
+                                </span>
+                              ) : (
+                                <span className="inline-flex shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-800">
+                                  Nouveau
+                                </span>
+                              )}
+                            </div>
                             {item.brand ? (
                               <p className="truncate text-xs text-gray-500">
                                 {String(item.brand)}

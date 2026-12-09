@@ -29,6 +29,7 @@ import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import { scrollPageToTop } from "@/lib/scroll-to-top";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import FicheTechniquePanel from "@/components/supplier/FicheTechniquePanel";
+import OrderLimitControl from "@/components/supplier/OrderLimitControl";
 export default function ProductDetailPage() {
   const router = useRouter();
   const params = useParams();

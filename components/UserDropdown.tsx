@@ -24,7 +24,8 @@ type MenuItem = { label: string; href: string; icon: LucideIcon; tile: string };
 
 const MENU_ITEMS: MenuItem[] = [
   { label: "Mon profil", href: "/profile", icon: UserCircle, tile: "bg-blue-50 text-blue-600" },
-  { label: "Mes réserves", href: "/orders", icon: ClipboardList, tile: "bg-cyan-50 text-cyan-700" },
+  { label: "Réservation", href: "/orders", icon: ClipboardList, tile: "bg-cyan-50 text-cyan-700" },
+  { label: "Pré-réservation", href: "/pre-reservations", icon: ClipboardList, tile: "bg-amber-50 text-amber-700" },
   { label: "Messages", href: "/messages", icon: MessageCircle, tile: "bg-teal-50 text-teal-600" },
   { label: "Statistiques", href: "/statistics", icon: BarChart3, tile: "bg-indigo-50 text-indigo-600" },
   { label: "Favoris", href: "/favorable", icon: Heart, tile: "bg-rose-50 text-rose-500" },
@@ -77,7 +78,7 @@ export default function UserDropdown({ userEmail }: UserDropdownProps) {
 
   const handleLogout = async () => {
     setIsOpen(false);
-    await performLogout(router, { clearCart: true, redirectTo: "/home" });
+    await performLogout(router, { clearCart: true, redirectTo: "/login" });
   };
 
   const avatar = (size: "sm" | "lg") => (

@@ -325,6 +325,7 @@ export interface ClientData {
   email: string;
   phone: string;
   address: string;
+  profileImage?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   wilaya?: string;
@@ -334,6 +335,8 @@ export interface ClientData {
   coversAllWilayas?: boolean;
   deliveryNoteAll?: string;
   deliveryByWilaya?: Record<string, string>;
+  /** Supplier offers official invoicing shown to labs */
+  usesFacturation?: boolean;
   rip_post?: string;
   rip_bank?: string;
   methode_payment?: string[];
@@ -364,7 +367,12 @@ export const checkBackendHealth = async (): Promise<boolean> => {
 export const getProfile = async (): Promise<ApiResponse<ClientData & { createdAt?: string; updatedAt?: string }>> => {
   try {
     const session = await getSessionRole();
-    const endpoint = session?.role === "supplier" ? "/supplier/profile" : "/client/profile";
+    const endpoint =
+      session?.role === "supplier" ||
+      session?.role === "supplier_Onlylive" ||
+      session?.role === "sou-admin-supplier"
+        ? "/supplier/profile"
+        : "/client/profile";
 
     try {
       const response = await apiFetch(`${getApiBaseUrl()}${endpoint}`, {
@@ -412,6 +420,57 @@ export const getProfile = async (): Promise<ApiResponse<ClientData & { createdAt
     return {
       success: false,
       message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Lab (client) profile photo upload */
+export const uploadClientProfileImage = async (
+  file: File
+): Promise<ApiResponse<{ id: string; image: string }>> => {
+  try {
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await apiFetch(`${getApiBaseUrl()}/client/profile-image`, {
+      method: "POST",
+      body: formData,
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Failed to upload profile image",
+      };
+    }
+    return result;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error.message || "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getClientProfileImage = async (): Promise<
+  ApiResponse<{ image: string }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/client/profile-image`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Profile image not found",
+      };
+    }
+    return result;
+  } catch (error: any) {
+    return {
+      success: false,
+      message: error.message || "Network error. Please check your connection.",
     };
   }
 };
@@ -809,6 +868,8 @@ export interface Product {
   purchasePrice: number;
   sellingPrice: number;
   quantity: number;
+  /** Supplier max qty per lab commande; null = no extra limit */
+  maxOrderQty?: number | null;
   category: string;
   sousCategory?: string | null;
   deliveryTime: string;
@@ -1123,6 +1184,10 @@ export interface HistoryXlsRecord {
   sou_catgory: string | null;
   sou_catgory_name: string | null;
   itemsCount: number;
+  /** Rows created as new listings in this import */
+  createdCount?: number;
+  /** Rows matched by name and updated (qty / images / PDF / fields) */
+  updatedCount?: number;
   created: string;
 }
 
@@ -1164,6 +1229,8 @@ export interface HistoryXlsItem {
   id_catgory?: string | null;
   id_sous_catgory?: string | null;
   createdAt?: string;
+  /** True when this row already existed (matched by name) and was updated */
+  wasUpdated?: boolean;
   [key: string]: unknown;
 }
 
@@ -1644,6 +1711,38 @@ export const deleteService = async (serviceId: string): Promise<ApiResponse<null
 };
 
 // Update a product
+export const setCatalogOrderLimit = async (
+  kind: "product" | "machine",
+  itemId: string,
+  maxOrderQty: number | null
+): Promise<ApiResponse<{ id: string; maxOrderQty: number | null }>> => {
+  try {
+    const path =
+      kind === "machine"
+        ? `/machines/${itemId}/order-limit`
+        : `/products/${itemId}/order-limit`;
+    const response = await apiFetch(`${getApiBaseUrl()}${path}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ maxOrderQty }),
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible d'enregistrer la limite",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Set catalog order limit error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
 export const updateProduct = async (
   productId: string,
   data: Partial<CreateProductData> & {
@@ -1783,7 +1882,14 @@ export interface NotificationData {
     email: string;
   };
   idReceiver: string;
-  type: "order_status" | "new_order" | "system" | "subscription" | "chat";
+  type:
+    | "order_status"
+    | "new_order"
+    | "system"
+    | "subscription"
+    | "chat"
+    | "live_update"
+    | "pre_reservation";
   message: string;
   /** Deep-link target (e.g. conversation id for chat) */
   refId?: string | null;
@@ -1808,6 +1914,8 @@ export interface ChatConversation {
   productId?: string | null;
   lastMessage: { text: string; senderId: string | null; at: string | null } | null;
   unread: number;
+  /** Supplier view: conversation peer is a loyal lab */
+  isLoyalPeer?: boolean;
   peer: ChatPeer | null;
   updatedAt?: string;
   createdAt?: string;
@@ -1973,6 +2081,598 @@ export const markConversationRead = async (
   }
 };
 
+export type LiveRegistrant = {
+  labId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  registeredAt: string;
+};
+
+export type LivePublication = {
+  id: string;
+  supplierId: string;
+  topic: string;
+  duration: number;
+  description: string;
+  aboutTalk: string;
+  image?: string;
+  roomName?: string;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  durationWarningAt?: string | null;
+  current_number: LiveRegistrant[];
+  registeredCount?: number;
+  startAt: string;
+  status: "scheduled" | "live" | "ended" | "cancelled";
+  createdAt: string;
+  updatedAt: string;
+  supplier?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    name: string;
+  } | null;
+  isRegistered?: boolean;
+  canJoin?: boolean;
+};
+
+export type LiveKitSession = {
+  token: string;
+  roomName: string;
+  url: string;
+  expiresIn: number;
+};
+
+export type LiveDurationTiming = {
+  startedAt: string | null;
+  allowedMinutes: number;
+  elapsedMinutes: number;
+  remainingMinutes: number;
+  graceSeconds: number;
+  warningAt: string | null;
+  graceEndsAt: string | null;
+  status: "ok" | "warning" | "ended";
+  serverNow: string;
+  message?: string;
+};
+
+export type LiveComment = {
+  id: string;
+  liveId: string;
+  userId: string;
+  firstName: string;
+  lastName: string;
+  text: string;
+  createdAt: string;
+};
+
+export type LiveDashboardData = {
+  account: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    address: string;
+    wilaya: string | null;
+    role: string;
+    status: boolean;
+    createdAt: string;
+  };
+  subscription: {
+    id: string;
+    type: string;
+    price: number;
+    start: string;
+    end: string;
+    status: boolean;
+    max_lives: number | null;
+    livesRemaining: number | null;
+    liveDurationMinutes: number | null;
+  } | null;
+  stats: {
+    publicationsTotal: number;
+    upcomingCount: number;
+  };
+  upcoming: LivePublication[];
+};
+
+export const getLiveDashboard = async (): Promise<
+  ApiResponse<LiveDashboardData>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/dashboard`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger le tableau de bord live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get live dashboard error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const listMyLivePublications = async (): Promise<
+  ApiResponse<{ lives: LivePublication[] }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les lives",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("List live publications error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const createLivePublication = async (payload: {
+  topic: string;
+  duration: number;
+  description?: string;
+  aboutTalk?: string;
+  startAt: string;
+  image?: File | null;
+}): Promise<
+  ApiResponse<{
+    live: LivePublication;
+    subscription: {
+      max_lives: number | null;
+      livesRemaining: number;
+      liveDurationMinutes: number | null;
+    };
+  }>
+> => {
+  try {
+    const formData = new FormData();
+    formData.append("topic", payload.topic);
+    formData.append("duration", String(payload.duration));
+    formData.append("startAt", payload.startAt);
+    if (payload.description) formData.append("description", payload.description);
+    if (payload.aboutTalk) formData.append("aboutTalk", payload.aboutTalk);
+    if (payload.image) formData.append("image", payload.image);
+
+    const response = await apiFetch(`${getApiBaseUrl()}/lives`, {
+      method: "POST",
+      headers: {},
+      body: formData,
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de créer la publication live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Create live publication error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getMyLiveById = async (
+  liveId: string
+): Promise<ApiResponse<{ live: LivePublication }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/${liveId}`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get my live by id error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const updateLivePublication = async (
+  liveId: string,
+  payload: {
+    topic: string;
+    duration: number;
+    description?: string;
+    aboutTalk?: string;
+    startAt: string;
+    image?: File | null;
+    removeImage?: boolean;
+  }
+): Promise<
+  ApiResponse<{ live: LivePublication; notifiedCount: number }>
+> => {
+  try {
+    const formData = new FormData();
+    formData.append("topic", payload.topic);
+    formData.append("duration", String(payload.duration));
+    formData.append("startAt", payload.startAt);
+    if (payload.description !== undefined) {
+      formData.append("description", payload.description);
+    }
+    if (payload.aboutTalk !== undefined) {
+      formData.append("aboutTalk", payload.aboutTalk);
+    }
+    if (payload.removeImage) formData.append("removeImage", "true");
+    if (payload.image) formData.append("image", payload.image);
+
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/${liveId}`, {
+      method: "PUT",
+      headers: {},
+      body: formData,
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de mettre à jour le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Update live publication error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const deleteLivePublication = async (
+  liveId: string
+): Promise<ApiResponse<{ notifiedCount: number }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/${liveId}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de supprimer le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Delete live publication error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const startLiveSession = async (
+  liveId: string
+): Promise<
+  ApiResponse<{
+    live: LivePublication;
+    livekit: LiveKitSession;
+    role: "host" | "viewer";
+    notifiedCount: number;
+    timing?: LiveDurationTiming;
+  }>
+> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/start`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de démarrer le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Start live session error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const joinLiveSession = async (
+  liveId: string
+): Promise<
+  ApiResponse<{
+    live: LivePublication;
+    livekit: LiveKitSession;
+    role: "host" | "viewer";
+    timing?: LiveDurationTiming;
+  }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/${liveId}/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de rejoindre le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Join live session error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const endLiveSession = async (
+  liveId: string
+): Promise<ApiResponse<{ live: LivePublication; notifiedCount: number }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/${liveId}/end`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de terminer le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("End live session error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const checkLiveDuration = async (
+  liveId: string
+): Promise<ApiResponse<{ timing: LiveDurationTiming }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/duration-check`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de vérifier la durée",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Check live duration error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getLivePublicById = async (
+  liveId: string
+): Promise<ApiResponse<{ live: LivePublication }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/public`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger le live",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get live public error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getLiveComments = async (
+  liveId: string
+): Promise<ApiResponse<{ comments: LiveComment[] }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/comments`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les commentaires",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get live comments error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const postLiveComment = async (
+  liveId: string,
+  text: string
+): Promise<ApiResponse<{ comment: LiveComment }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/comments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible d'envoyer le commentaire",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Post live comment error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const deleteLiveComment = async (
+  liveId: string,
+  commentId: string
+): Promise<ApiResponse<{ liveId: string; commentId: string }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/comments/${commentId}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de supprimer le commentaire",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Delete live comment error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Upcoming lives for the public / lab Live page (not started yet). */
+export const getUpcomingLives = async (): Promise<
+  ApiResponse<{ lives: LivePublication[] }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/lives/upcoming`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les lives",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get upcoming lives error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Lab registers for a live publication. */
+export const registerForLive = async (
+  liveId: string
+): Promise<
+  ApiResponse<{ live: LivePublication; alreadyRegistered?: boolean }>
+> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/lives/${liveId}/register`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Inscription impossible",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Register for live error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
 export const getUnreadChatCount = async (): Promise<
   ApiResponse<{ unreadTotal: number }>
 > => {
@@ -2117,14 +2817,17 @@ export interface PublicProduct {
     deliveryByWilaya?: Record<string, string>;
   } | null;
   createdAt?: string;
+    usesFacturation?: boolean;
   updatedAt?: string;
 }
 
-export interface SponsoredPublicProduct extends PublicProduct {
-  itemType?: CatalogItemType;
+export interface SponsoredPublicProduct extends Omit<PublicProduct, "price"> {
+  itemType?: "product" | "machine" | "service" | "fiche";
+  price: number | null;
   sponsorEndDate: string;
   sponsorImage?: string | null;
   sponsorVideo?: string | null;
+  isFiche?: boolean;
 }
 
 export const getSponsoredProducts = async (): Promise<
@@ -2490,6 +3193,8 @@ export interface PublicCatalogItem {
   quantity: number;
   category: string;
   sousCategory?: string | null;
+  /** Supplier max qty per lab commande; null = no extra limit */
+  maxOrderQty?: number | null;
   id_catgory?: string | null;
   id_sous_catgory?: string | null;
   deliveryTime: string;
@@ -2516,6 +3221,7 @@ export interface PublicCatalogItem {
     deliveryByWilaya?: Record<string, string>;
   } | null;
   createdAt?: string;
+    usesFacturation?: boolean;
   updatedAt?: string;
 }
 
@@ -3031,10 +3737,20 @@ export interface SupplierBuyerSummary {
   lastName: string;
   email: string;
   phone: string;
+  profileImage?: string | null;
   totalSpent: number;
   ordersCount: number;
   productsCount: number;
   lastOrderAt: string | null;
+  /** Marked loyal by this supplier (loyalties table) */
+  isLoyal?: boolean;
+}
+
+export interface LoyaltyRecord {
+  id: string;
+  id_supplier: string;
+  id_client: string;
+  createdAt?: string | null;
 }
 
 export interface SupplierBuyerStatistics {
@@ -3051,6 +3767,7 @@ export interface SupplierBuyerStatistics {
     phone: string;
     laboType?: string | null;
     wilaya?: string | null;
+    profileImage?: string | null;
   };
   totalSpent: number;
   totalItemsBought: number;
@@ -3109,6 +3826,62 @@ export const getSupplierBuyers = async (
     return await response.json();
   } catch (error) {
     devError("Get supplier buyers error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Mark a buying lab as loyal client */
+export const addLoyalClient = async (
+  clientId: string
+): Promise<ApiResponse<{ loyalty: LoyaltyRecord }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/loyalties`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id_client: clientId }),
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible d'ajouter le client fidèle",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Add loyal client error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Remove loyal status for a lab */
+export const removeLoyalClient = async (
+  clientId: string
+): Promise<ApiResponse<{ loyalty: LoyaltyRecord }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/loyalties/${encodeURIComponent(clientId)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de retirer le client fidèle",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Remove loyal client error:", error);
     return {
       success: false,
       message: "Network error. Please check your connection.",
@@ -3295,11 +4068,12 @@ export interface AdminStatsUserSummary {
   name: string;
   email: string;
   phone: string;
-  role: "client" | "supplier";
+  role: "client" | "supplier" | "supplier_Onlylive";
   status: boolean;
   certife?: boolean;
   laboType?: string | null;
   wilaya?: string | null;
+  profileImage?: string | null;
   ordersCount: number;
   totalAmount: number;
   catalogCount: number;
@@ -3332,12 +4106,13 @@ export interface AdminUserStatistics {
     lastName: string;
     email: string;
     phone: string;
-    role: "client" | "supplier";
+    role: "client" | "supplier" | "supplier_Onlylive";
     status: boolean;
     laboType?: string | null;
     wilaya?: string | null;
     address?: string | null;
     certife?: boolean;
+    profileImage?: string | null;
     createdAt?: string;
   };
   totalAmount: number;
@@ -3473,6 +4248,7 @@ export interface AdminUser {
   status: boolean;
   certife?: boolean;
   laboType?: string;
+  profileImage?: string | null;
   ordersCount: number;
   /** Suppliers only; null for other roles. */
   listingQuota?: ListingQuota | null;
@@ -4160,6 +4936,37 @@ const response = await apiFetch(`${getApiBaseUrl()}/admin/subscriptions`, {
 };
 
 // Activate subscription from user's hand-to-hand choice (user_fav)
+export const changeUserSubscriptionPlan = async (
+  userId: string,
+  typeId: string
+): Promise<ApiResponse<Subscription & { previousType?: string | null }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/admin/subscriptions/users/${encodeURIComponent(userId)}/change-plan`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ typeId }),
+      }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de changer l'abonnement",
+        errors: result.errors,
+      };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
 export const activateSubscriptionFromUserChoice = async (
   userId: string
 ): Promise<ApiResponse<Subscription>> => {
@@ -4283,7 +5090,7 @@ export const deleteSubscription = async (
 
 // Subscription Type Interfaces
 /** Who can buy a plan. Lab plans only have a price and a duration. */
-export type SubscriptionAudience = "supplier" | "labo";
+export type SubscriptionAudience = "supplier" | "labo" | "live_creator";
 
 export interface SubscriptionType {
   id: string;
@@ -4297,6 +5104,10 @@ export interface SubscriptionType {
   sponsorDurationHours?: number;
   /** Max listings (products + machines + services). null = not set (legacy type, no limit). */
   max_products?: number | null;
+  /** Live-creator plans: how many lives are included. */
+  max_lives?: number | null;
+  /** Live-creator plans: max duration of each live, in minutes. */
+  liveDurationMinutes?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -4309,8 +5120,12 @@ export interface CreateSubscriptionTypeData {
   price: number;
   sponsorsPerMonth?: number;
   sponsorDurationHours?: number;
-  /** Required for supplier plans, ignored for lab plans */
+  /** Required for supplier plans, ignored for lab / live plans */
   max_products?: number;
+  /** Required for live_creator plans */
+  max_lives?: number;
+  /** Required for live_creator plans (minutes per live) */
+  liveDurationMinutes?: number;
 }
 
 export interface UpdateSubscriptionTypeData {
@@ -4322,6 +5137,8 @@ export interface UpdateSubscriptionTypeData {
   sponsorsPerMonth?: number;
   sponsorDurationHours?: number;
   max_products?: number;
+  max_lives?: number;
+  liveDurationMinutes?: number;
 }
 
 /** Supplier listing quota from the active subscription. `max`/`remaining` null = no limit. */
@@ -4810,13 +5627,19 @@ export interface SponsorPlan {
 }
 
 export type CatalogItemType = "product" | "machine" | "service";
+/** Catalog types + standalone image flyer (no product/machine/service link). */
+export type SponsorItemType = CatalogItemType | "fiche";
+
+export type SponsorPaymentMethod = "online" | "hand_to_hand";
+export type SponsorRequestStatus = "pending" | "approved" | "rejected";
 
 export interface SponsorProductRecord {
   id: string;
   id_plan_sponsor?: string;
   id_abonnement?: string;
-  id_product: string;
-  itemType?: CatalogItemType;
+  id_product: string | null;
+  itemType?: SponsorItemType;
+  title?: string | null;
   id_supplier: string;
   source?: "vip" | "subscription";
   start_time: string;
@@ -4825,6 +5648,8 @@ export interface SponsorProductRecord {
   time: number;
   timeUnit?: "days" | "hours";
   payment_status: boolean;
+  payment_method?: SponsorPaymentMethod;
+  request_status?: SponsorRequestStatus | null;
   isActive?: boolean;
   chargily_checkout_id?: string;
   chargily_checkout_url?: string;
@@ -4892,8 +5717,9 @@ const response = await apiFetch(`${getApiBaseUrl()}/sponsor-products/subscriptio
 };
 
 export const createSubscriptionSponsorProduct = async (data: {
-  id_product: string;
-  itemType?: CatalogItemType;
+  id_product?: string | null;
+  itemType?: SponsorItemType;
+  title?: string | null;
   imageFile?: File | null;
   videoFile?: File | null;
   imagePath?: string | null;
@@ -4903,8 +5729,12 @@ export const createSubscriptionSponsorProduct = async (data: {
 > => {
   try {
     const formData = new FormData();
-    formData.append("id_product", data.id_product);
-    formData.append("itemType", data.itemType || "product");
+    const itemType = data.itemType || "product";
+    formData.append("itemType", itemType);
+    if (itemType !== "fiche" && data.id_product) {
+      formData.append("id_product", data.id_product);
+    }
+    if (data.title?.trim()) formData.append("title", data.title.trim());
     if (data.imagePath) formData.append("imagePath", data.imagePath);
     if (data.videoPath) formData.append("videoPath", data.videoPath);
     if (data.imageFile) formData.append("image", data.imageFile);
@@ -4991,20 +5821,30 @@ const response = await apiFetch(`${getApiBaseUrl()}/sponsor-products`, {
 
 export const createSponsorProduct = async (data: {
   id_plan_sponsor: string;
-  id_product: string;
-  itemType?: CatalogItemType;
+  id_product?: string | null;
+  itemType?: SponsorItemType;
+  title?: string | null;
+  payment_method?: SponsorPaymentMethod;
   imageFile?: File | null;
   videoFile?: File | null;
   imagePath?: string | null;
   videoPath?: string | null;
 }): Promise<
-  ApiResponse<{ sponsorProduct: SponsorProductRecord; checkoutUrl: string }>
+  ApiResponse<{
+    sponsorProduct: SponsorProductRecord;
+    checkoutUrl: string | null;
+  }>
 > => {
   try {
     const formData = new FormData();
+    const itemType = data.itemType || "product";
     formData.append("id_plan_sponsor", data.id_plan_sponsor);
-    formData.append("id_product", data.id_product);
-    formData.append("itemType", data.itemType || "product");
+    formData.append("itemType", itemType);
+    formData.append("payment_method", data.payment_method || "online");
+    if (itemType !== "fiche" && data.id_product) {
+      formData.append("id_product", data.id_product);
+    }
+    if (data.title?.trim()) formData.append("title", data.title.trim());
     if (data.imagePath) formData.append("imagePath", data.imagePath);
     if (data.videoPath) formData.append("videoPath", data.videoPath);
     if (data.imageFile) formData.append("image", data.imageFile);
@@ -5029,6 +5869,138 @@ export const createSponsorProduct = async (data: {
     return {
       success: false,
       message: error.message || "Network error. Please check your connection.",
+    };
+  }
+};
+
+export interface AdminSponsorPaymentRequest extends SponsorProductRecord {
+  request_status: SponsorRequestStatus;
+  supplier: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    role: string;
+  } | null;
+}
+
+export const getSponsorPaymentRequests = async (
+  status: "pending" | "processed" | "all" = "pending"
+): Promise<ApiResponse<{ requests: AdminSponsorPaymentRequest[] }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/admin/sponsor-payment-requests?status=${status}`,
+      { method: "GET", headers: { "Content-Type": "application/json" } }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de charger les demandes VIP",
+      };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+const reviewSponsorPaymentRequest = async (
+  sponsorProductId: string,
+  action: "approve" | "reject",
+  body: Record<string, unknown> = {}
+): Promise<ApiResponse<{ sponsorProduct: SponsorProductRecord }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/admin/sponsor-payment-requests/${sponsorProductId}/${action}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { success: false, message: result.message || "Action impossible" };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const approveSponsorPaymentRequest = (sponsorProductId: string) =>
+  reviewSponsorPaymentRequest(sponsorProductId, "approve");
+
+export const rejectSponsorPaymentRequest = (sponsorProductId: string, reason = "") =>
+  reviewSponsorPaymentRequest(sponsorProductId, "reject", { reason });
+
+export interface AdminActiveSponsor extends SponsorProductRecord {
+  supplier: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    role: string;
+  } | null;
+}
+
+export const getActiveSponsors = async (): Promise<
+  ApiResponse<{ sponsors: AdminActiveSponsor[] }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/admin/active-sponsors`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de charger les publicités actives",
+      };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const stopActiveSponsor = async (
+  sponsorProductId: string
+): Promise<ApiResponse<{ sponsorProduct: SponsorProductRecord }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/admin/active-sponsors/${sponsorProductId}/stop`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { success: false, message: result.message || "Arrêt impossible" };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Network error. Please check your connection.",
     };
   }
 };
@@ -5491,6 +6463,7 @@ export interface SupplierDetails {
     certife?: boolean;
     profileImage: string | null;
     rip_post?: string;
+    usesFacturation?: boolean;
     rip_bank?: string;
     methode_payment?: string[];
     createdAt: string;
@@ -5519,9 +6492,9 @@ export interface SupplierCard {
   id: string;
   firstName: string;
   lastName: string;
-  email: string;
-  phone: string;
-  address: string;
+  email?: string;
+  phone?: string;
+  address?: string;
   certife?: boolean;
   profileImage: string | null;
   productsCount: number;
@@ -5669,15 +6642,62 @@ export interface Problem {
   phone: string;
   message: string;
   is_read: boolean;
+  mentionedUserId?: string | null;
+  mentionedUserName?: string | null;
+  mentionedUserRole?: "client" | "supplier" | "supplier_Onlylive" | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface SupportMentionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+/** Autocomplete for support @mentions — labs list suppliers; suppliers list labs. */
+export const searchSupportMentions = async (
+  audience: "suppliers" | "labs",
+  q = ""
+): Promise<ApiResponse<{ users: SupportMentionUser[] }>> => {
+  try {
+    const path =
+      audience === "suppliers"
+        ? `/client/support/mentions?q=${encodeURIComponent(q)}`
+        : `/supplier/support/mentions?q=${encodeURIComponent(q)}`;
+    const response = await apiFetch(`${getApiBaseUrl()}${path}`, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Failed to search mentions",
+        errors: errorData.errors || [],
+      };
+    }
+
+    return await response.json();
+  } catch (error: any) {
+    devError("Search support mentions error:", error);
+    return {
+      success: false,
+      message: error.message || "Network error. Please check your connection.",
+    };
+  }
+};
 
 // Create support problem (public)
 export const createProblem = async (data: {
   email: string;
   phone: string;
   message: string;
+  mentionedUserId?: string | null;
 }): Promise<ApiResponse<Problem>> => {
   try {
     const response = await apiFetch(`${getApiBaseUrl()}/client/support`, {
@@ -5685,7 +6705,12 @@ export const createProblem = async (data: {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        email: data.email,
+        phone: data.phone,
+        message: data.message,
+        ...(data.mentionedUserId ? { mentionedUserId: data.mentionedUserId } : {}),
+      }),
     });
 
     if (!response.ok) {
@@ -6207,6 +7232,20 @@ const response = await apiFetch(`${getApiBaseUrl()}/admin/categories/sous-catego
   }
 };
 
+const normalizeSubscriptionTypes = (
+  result: ApiResponse<{ subscriptionTypes: SubscriptionType[] }>
+): ApiResponse<{ subscriptionTypes: SubscriptionType[] }> => {
+  if (result.success && result.data?.subscriptionTypes) {
+    result.data.subscriptionTypes = result.data.subscriptionTypes.map(
+      (type: SubscriptionType & { _id?: string }) => ({
+        ...type,
+        id: type.id || type._id?.toString() || "",
+      })
+    );
+  }
+  return result;
+};
+
 // Public subscription plans (post-registration)
 export const getPublicSubscriptionPlans = async (
   audience?: SubscriptionAudience
@@ -6226,14 +7265,163 @@ export const getPublicSubscriptionPlans = async (
       };
     }
 
-    const result = await response.json();
-    if (result.success && result.data?.subscriptionTypes) {
-      result.data.subscriptionTypes = result.data.subscriptionTypes.map((type: SubscriptionType & { _id?: string }) => ({
-        ...type,
-        id: type.id || type._id?.toString() || "",
-      }));
+    return normalizeSubscriptionTypes(await response.json());
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Logged-in registration / renewal step — plans for this account role only. */
+export const getMySubscriptionPlans = async (): Promise<
+  ApiResponse<{ subscriptionTypes: SubscriptionType[]; audience?: SubscriptionAudience }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/abonnements/plans/me`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || `Failed to fetch plans (${response.status})`,
+      };
+    }
+
+    return normalizeSubscriptionTypes(await response.json()) as ApiResponse<{
+      subscriptionTypes: SubscriptionType[];
+      audience?: SubscriptionAudience;
+    }>;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export type SupplierSouAdmin = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  address: string;
+  role: string;
+  status: boolean;
+  email_confirme: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export const listSupplierSouAdmins = async (): Promise<
+  ApiResponse<{ souAdmins: SupplierSouAdmin[]; total: number }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/sou-admins`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de charger les sous-admins",
+      };
     }
     return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const createSupplierSouAdmin = async (payload: {
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  phone: string;
+  address: string;
+}): Promise<ApiResponse<{ souAdmin: SupplierSouAdmin; emailSent?: boolean }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/sou-admins`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de créer le sous-admin",
+        errors: result.errors,
+      };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const updateSupplierSouAdminStatus = async (
+  souAdminId: string,
+  status: boolean
+): Promise<ApiResponse<{ souAdmin: SupplierSouAdmin }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/supplier/sou-admins/${encodeURIComponent(souAdminId)}/status`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: result.message || "Impossible de mettre à jour le sous-admin",
+      };
+    }
+    return result;
+  } catch (error: unknown) {
+    return {
+      success: false,
+      message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Onboarding-safe supplier profile (does not depend on /client/role). */
+export const getSupplierOnboardingProfile = async (): Promise<
+  ApiResponse<{ role: string; email?: string; id?: string }>
+> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/profile`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger le profil",
+      };
+    }
+    return await response.json();
   } catch (error: unknown) {
     return {
       success: false,
@@ -6514,6 +7702,229 @@ const livraisonRequest = async <T>(
     return {
       success: false,
       message: error instanceof Error ? error.message : "Network error. Please check your connection.",
+    };
+  }
+};
+
+export type PreReservationStatus =
+  | "pending"
+  | "available"
+  | "converted"
+  | "cancelled";
+
+export type PreReservationProductLine = {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  image?: string;
+  lineTotal?: number;
+};
+
+export type PreReservation = {
+  id: string;
+  labId: string;
+  supplierId: string;
+  products: PreReservationProductLine[];
+  status: PreReservationStatus;
+  note: string;
+  orderId: string | null;
+  availableNotifiedAt?: string | null;
+  total: number;
+  createdAt: string;
+  updatedAt: string;
+  lab?: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    name: string;
+  };
+  supplier?: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    name: string;
+  };
+};
+
+export const createPreReservation = async (payload: {
+  products: Array<{ productId: string; quantity: number }>;
+  note?: string;
+}): Promise<ApiResponse<{ preReservation: PreReservation }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/pre-reservations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de créer la pré-réservation",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Create pre-reservation error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getMyPreReservations = async (
+  status: string = "all"
+): Promise<ApiResponse<{ preReservations: PreReservation[] }>> => {
+  try {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/pre-reservations/mine${qs}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les pré-réservations",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get my pre-reservations error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const getSupplierPreReservations = async (): Promise<
+  ApiResponse<{ preReservations: PreReservation[] }>
+> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/pre-reservations/supplier`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message:
+          errorData.message || "Impossible de charger les pré-réservations",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get supplier pre-reservations error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const updatePreReservation = async (
+  id: string,
+  payload: {
+    products?: Array<{ productId: string; quantity: number }>;
+    note?: string;
+  }
+): Promise<ApiResponse<{ preReservation: PreReservation }>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/pre-reservations/${id}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message:
+          errorData.message || "Impossible de mettre à jour la pré-réservation",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Update pre-reservation error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const deletePreReservation = async (
+  id: string
+): Promise<ApiResponse<null>> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/pre-reservations/${id}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message:
+          errorData.message || "Impossible de supprimer la pré-réservation",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Delete pre-reservation error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const continuePreReservation = async (
+  id: string
+): Promise<
+  ApiResponse<{ preReservation: PreReservation; orderId: string }>
+> => {
+  try {
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/pre-reservations/${id}/continue`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message:
+          errorData.message ||
+          "Impossible de convertir la pré-réservation en commande",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Continue pre-reservation error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
     };
   }
 };

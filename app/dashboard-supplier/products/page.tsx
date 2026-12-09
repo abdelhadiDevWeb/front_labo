@@ -33,6 +33,7 @@ import {
   Cpu,
   Wrench,
   Star,
+  FileImage,
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
@@ -59,6 +60,7 @@ import {
   createSubscriptionSponsorProduct,
   SponsorPlan,
   SponsorProductRecord,
+  SponsorItemType,
   SubscriptionSponsorQuota,
   verifySponsorProductPayment,
   resumeSponsorPayment,
@@ -69,8 +71,11 @@ import { isFicheTechniquePdfValue } from "@/lib/fiche-technique-url";
 import { isFicheTechniqueField } from "@/lib/catalog-form-fields";
 import { LABO_TYPE_OPTIONS, type LaboTypeValue } from "@/lib/labo-types";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
+import OrderLimitControl from "@/components/supplier/OrderLimitControl";
+import { pickMaxOrderQtyFromUnique } from "@/lib/order-quantity";
 
 type MarketplaceKind = "product" | "machine" | "service";
+type SponsorKind = SponsorItemType;
 
 const CATALOG_PAGE_LIMIT = 24;
 
@@ -125,6 +130,10 @@ const HIDDEN_UNIQUE_KEYS = new Set([
   "wilaya",
   "daira",
   "commune",
+  "maxOrderQty",
+  "max_order_qty",
+  "limiteCommande",
+  "limite_commande",
 ]);
 
 const pickStr = (data: Record<string, unknown>, keys: string[], fallback = ""): string => {
@@ -272,7 +281,8 @@ function ProductsPageContent() {
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedSubscriptionProductId, setSelectedSubscriptionProductId] = useState("");
-  const [sponsorItemKind, setSponsorItemKind] = useState<MarketplaceKind>("product");
+  const [sponsorItemKind, setSponsorItemKind] = useState<SponsorKind>("product");
+  const [sponsorTitle, setSponsorTitle] = useState("");
   const [isCreatingSponsor, setIsCreatingSponsor] = useState(false);
   const [isCreatingSubscriptionSponsor, setIsCreatingSubscriptionSponsor] = useState(false);
   const [resumingPaymentId, setResumingPaymentId] = useState<string | null>(null);
@@ -673,7 +683,12 @@ function ProductsPageContent() {
 
   const handleCreateSubscriptionSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSubscriptionProductId) return;
+    const isFiche = sponsorItemKind === "fiche";
+    if (!isFiche && !selectedSubscriptionProductId) return;
+    if (isFiche && !sponsorImageFile) {
+      setSponsorError("Uploadez une image pour la fiche sponsor");
+      return;
+    }
 
     setIsCreatingSubscriptionSponsor(true);
     setSponsorError(null);
@@ -681,9 +696,12 @@ function ProductsPageContent() {
 
     try {
       const result = await createSubscriptionSponsorProduct({
-        id_product: selectedSubscriptionProductId,
+        id_product: isFiche ? null : selectedSubscriptionProductId,
         itemType: sponsorItemKind,
-        ...sponsorMediaPayload(),
+        title: isFiche ? sponsorTitle.trim() || "Fiche sponsor" : null,
+        ...(isFiche
+          ? { imageFile: sponsorImageFile, videoFile: null, imagePath: null, videoPath: null }
+          : sponsorMediaPayload()),
       });
 
       if (result.success) {
@@ -701,6 +719,7 @@ function ProductsPageContent() {
         );
         setShowSubscriptionSponsorModal(false);
         resetSponsorMedia();
+        setSponsorTitle("");
         if (result.data?.quota) {
           setSubscriptionQuota(result.data.quota);
         }
@@ -718,7 +737,13 @@ function ProductsPageContent() {
 
   const handleCreateSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPlanId || !selectedProductId) return;
+    const isFiche = sponsorItemKind === "fiche";
+    if (!selectedPlanId) return;
+    if (!isFiche && !selectedProductId) return;
+    if (isFiche && !sponsorImageFile) {
+      setSponsorError("Uploadez une image pour la fiche sponsor");
+      return;
+    }
 
     setIsCreatingSponsor(true);
     setSponsorError(null);
@@ -727,9 +752,13 @@ function ProductsPageContent() {
     try {
       const result = await createSponsorProduct({
         id_plan_sponsor: selectedPlanId,
-        id_product: selectedProductId,
+        id_product: isFiche ? null : selectedProductId,
         itemType: sponsorItemKind,
+        title: isFiche ? sponsorTitle.trim() || "Fiche sponsor" : null,
         ...sponsorMediaPayload(),
+        ...(isFiche
+          ? { imageFile: sponsorImageFile, videoFile: null, imagePath: null, videoPath: null }
+          : {}),
       });
 
       if (result.success && result.data?.checkoutUrl) {
@@ -813,7 +842,12 @@ function ProductsPageContent() {
   );
 
   const pendingProductIdSet = useMemo(
-    () => new Set(pendingSponsorProducts.map((record) => record.id_product)),
+    () =>
+      new Set(
+        pendingSponsorProducts
+          .map((record) => record.id_product)
+          .filter((id): id is string => Boolean(id))
+      ),
     [pendingSponsorProducts]
   );
 
@@ -826,18 +860,22 @@ function ProductsPageContent() {
   );
 
   const sponsorItemsForKind = useMemo(
-    () => itemsAvailableForSponsor.filter((item) => item.kind === sponsorItemKind),
+    () =>
+      sponsorItemKind === "fiche"
+        ? []
+        : itemsAvailableForSponsor.filter((item) => item.kind === sponsorItemKind),
     [itemsAvailableForSponsor, sponsorItemKind]
   );
 
-  const sponsorKindTotal = catalogTotals[sponsorItemKind];
+  const sponsorKindTotal =
+    sponsorItemKind === "fiche" ? 0 : catalogTotals[sponsorItemKind];
 
   const sponsorHistoryByProduct = useMemo(() => {
     const grouped = new Map<
       string,
       {
         groupKey: string;
-        itemType: MarketplaceKind;
+        itemType: SponsorKind;
         productName: string;
         productImage?: string;
         history: SponsorProductRecord[];
@@ -845,8 +883,11 @@ function ProductsPageContent() {
     >();
 
     for (const record of sponsorProducts) {
-      const itemType: MarketplaceKind = record.itemType || "product";
-      const groupKey = `${itemType}:${record.id_product}`;
+      const itemType: SponsorKind = record.itemType || "product";
+      const groupKey =
+        itemType === "fiche"
+          ? `fiche:${record.id}`
+          : `${itemType}:${record.id_product || record.id}`;
       const existing = grouped.get(groupKey);
       if (existing) {
         existing.history.push(record);
@@ -856,8 +897,15 @@ function ProductsPageContent() {
           itemType,
           productName:
             record.product?.name ||
-            (itemType === "machine" ? "Machine" : itemType === "service" ? "Service" : "Produit"),
-          productImage: record.product?.images?.[0],
+            record.title ||
+            (itemType === "machine"
+              ? "Machine"
+              : itemType === "service"
+                ? "Service"
+                : itemType === "fiche"
+                  ? "Fiche sponsor"
+                  : "Produit"),
+          productImage: record.image || record.product?.images?.[0],
           history: [record],
         });
       }
@@ -911,6 +959,7 @@ function ProductsPageContent() {
     setSponsorItemKind(kind);
     setSelectedPlanId(sponsorPlans[0]?.id || "");
     setSelectedProductId(firstAvailableSponsorId(kind));
+    setSponsorTitle("");
     resetSponsorMedia();
     setSponsorMediaType("image");
     setSponsorError(null);
@@ -921,27 +970,38 @@ function ProductsPageContent() {
     const kind = pickInitialSponsorKind();
     setSponsorItemKind(kind);
     setSelectedSubscriptionProductId(firstAvailableSponsorId(kind));
+    setSponsorTitle("");
     resetSponsorMedia();
     setSponsorMediaType("image");
     setSponsorError(null);
     setShowSubscriptionSponsorModal(true);
   };
 
-  const handleSponsorKindChange = (kind: MarketplaceKind, modal: "vip" | "subscription") => {
+  const handleSponsorKindChange = (kind: SponsorKind, modal: "vip" | "subscription") => {
     setSponsorItemKind(kind);
-    if (modal === "vip") setSelectedProductId(firstAvailableSponsorId(kind));
-    else setSelectedSubscriptionProductId(firstAvailableSponsorId(kind));
+    if (kind === "fiche") {
+      if (modal === "vip") setSelectedProductId("");
+      else setSelectedSubscriptionProductId("");
+    } else if (modal === "vip") {
+      setSelectedProductId(firstAvailableSponsorId(kind));
+    } else {
+      setSelectedSubscriptionProductId(firstAvailableSponsorId(kind));
+    }
+    setSponsorTitle("");
     resetSponsorMedia();
+    setSponsorMediaType("image");
   };
 
   const kindOfLabel = (kind: MarketplaceKind) =>
     kind === "machine" ? "de la machine" : kind === "service" ? "du service" : "du produit";
 
   const renderSponsorMediaFields = (itemId: string) => {
-    const item = marketplaceItems.find((i) => i.id === itemId && i.kind === sponsorItemKind);
+    const item = marketplaceItems.find(
+      (i) => i.id === itemId && sponsorItemKind !== "fiche" && i.kind === sponsorItemKind
+    );
     const productImages = item?.images ?? [];
     const productVideo = item?.video || null;
-    const ofKind = kindOfLabel(sponsorItemKind);
+    const ofKind = kindOfLabel(sponsorItemKind === "fiche" ? "product" : sponsorItemKind);
     const previewUrl = sponsorImageFile
       ? sponsorImagePreview
       : sponsorImagePath
@@ -1175,15 +1235,23 @@ function ProductsPageContent() {
     all: catalogTotals.product + catalogTotals.machine + catalogTotals.service,
   };
 
-  const kindLabel = (kind: MarketplaceKind) =>
-    kind === "product" ? "Produit" : kind === "machine" ? "Machine" : "Service";
+  const kindLabel = (kind: SponsorKind | MarketplaceKind) =>
+    kind === "product"
+      ? "Produit"
+      : kind === "machine"
+        ? "Machine"
+        : kind === "service"
+          ? "Service"
+          : "Fiche sponsor";
 
-  const kindBadgeClass = (kind: MarketplaceKind) =>
+  const kindBadgeClass = (kind: SponsorKind | MarketplaceKind) =>
     kind === "product"
       ? "bg-green-100 text-green-700"
       : kind === "machine"
         ? "bg-green-100 text-green-700"
-        : "bg-amber-100 text-amber-800";
+        : kind === "service"
+          ? "bg-amber-100 text-amber-800"
+          : "bg-rose-100 text-rose-800";
 
   const kindSectionClass = (kind: MarketplaceKind) =>
     kind === "product"
@@ -1371,6 +1439,69 @@ function ProductsPageContent() {
     }
   };
 
+  const renderFicheSponsorFields = () => {
+    const previewUrl = sponsorImageFile ? sponsorImagePreview : null;
+    return (
+      <div className="space-y-4 rounded-xl border border-rose-200 bg-rose-50/40 p-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">
+            Titre de la fiche (optionnel)
+          </label>
+          <input
+            type="text"
+            value={sponsorTitle}
+            onChange={(e) => setSponsorTitle(e.target.value.slice(0, 120))}
+            maxLength={120}
+            placeholder="Ex. Promo laboratoire — printemps"
+            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-200"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-2">
+            Image de la fiche <span className="text-red-500">*</span>
+          </label>
+          <p className="text-xs text-gray-500 mb-3">
+            Publicité image seule — non liée à un produit, une machine ou un service.
+          </p>
+          {previewUrl ? (
+            <div className="relative mb-3 overflow-hidden rounded-xl border border-gray-200 bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={previewUrl} alt="Aperçu fiche" className="h-40 w-full object-contain" />
+              <button
+                type="button"
+                onClick={clearSponsorImage}
+                className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
+                aria-label="Retirer l'image"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-rose-300 bg-white px-4 py-6 text-sm font-semibold text-rose-800 hover:bg-rose-50">
+            <Upload className="h-5 w-5" />
+            {sponsorImageFile ? "Changer l'image" : "Uploader une image"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                e.target.value = "";
+                if (!file) return;
+                setSponsorImageFile(file);
+                setSponsorImagePath("");
+                setSponsorImagePreview(URL.createObjectURL(file));
+                setSponsorVideoFile(null);
+                setSponsorVideoPath("");
+                setSponsorVideoPreview(null);
+              }}
+            />
+          </label>
+        </div>
+      </div>
+    );
+  };
+
   const renderSponsorItemPicker = (modal: "vip" | "subscription") => {
     const isVip = modal === "vip";
     const selectedId = isVip ? selectedProductId : selectedSubscriptionProductId;
@@ -1381,10 +1512,19 @@ function ProductsPageContent() {
     const focusClass = isVip ? "focus:ring-purple-500" : "focus:ring-green-500";
     const kindName = kindLabel(sponsorItemKind);
     const kindArticle =
-      sponsorItemKind === "machine" ? "une machine" : sponsorItemKind === "service" ? "un service" : "un produit";
+      sponsorItemKind === "machine"
+        ? "une machine"
+        : sponsorItemKind === "service"
+          ? "un service"
+          : "un produit";
     const kindPlural =
-      sponsorItemKind === "machine" ? "machines" : sponsorItemKind === "service" ? "services" : "produits";
+      sponsorItemKind === "machine"
+        ? "machines"
+        : sponsorItemKind === "service"
+          ? "services"
+          : "produits";
     const excludedCount = sponsorKindTotal - sponsorItemsForKind.length;
+    const isFiche = sponsorItemKind === "fiche";
 
     return (
       <>
@@ -1392,10 +1532,19 @@ function ProductsPageContent() {
           <label className="block text-sm font-semibold text-gray-700 mb-2">
             Que voulez-vous mettre en publicité ? <span className="text-red-500">*</span>
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(["product", "machine", "service"] as MarketplaceKind[]).map((kind) => {
-              const Icon = kind === "product" ? FlaskConical : kind === "machine" ? Cpu : Wrench;
-              const available = itemsAvailableForSponsor.filter((i) => i.kind === kind).length;
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(
+              [
+                { kind: "product" as const, label: "Produit", Icon: FlaskConical },
+                { kind: "machine" as const, label: "Machine", Icon: Cpu },
+                { kind: "service" as const, label: "Service", Icon: Wrench },
+                { kind: "fiche" as const, label: "Fiche", Icon: FileImage },
+              ]
+            ).map(({ kind, label, Icon }) => {
+              const available =
+                kind === "fiche"
+                  ? null
+                  : itemsAvailableForSponsor.filter((i) => i.kind === kind).length;
               const selected = sponsorItemKind === kind;
               return (
                 <button
@@ -1409,56 +1558,66 @@ function ProductsPageContent() {
                   }`}
                 >
                   <Icon className="w-5 h-5" />
-                  {kind === "product" ? "Produit" : kind === "machine" ? "Machine" : "Service"}
-                  <span className="text-[11px] font-normal text-gray-500">
-                    {available} disponible{available > 1 ? "s" : ""}
-                  </span>
+                  {label}
+                  {available !== null ? (
+                    <span className="text-[11px] font-normal text-gray-500">
+                      {available} disponible{available > 1 ? "s" : ""}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-normal text-gray-500">Image seule</span>
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-semibold text-gray-700 mb-2">
-            {kindName} à mettre en publicité <span className="text-red-500">*</span>
-          </label>
-          <select
-            required
-            value={selectedId}
-            onChange={(e) => {
-              setSelectedId(e.target.value);
-              resetSponsorMedia();
-            }}
-            className={`w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 ${focusClass} outline-none`}
-          >
-            <option value="">Sélectionner {kindArticle}</option>
-            {sponsorItemsForKind.map((item) => (
-              <option key={item.id} value={item.id}>
-                {getItemTitle(item)}
-              </option>
-            ))}
-          </select>
-          {sponsorKindTotal === 0 ? (
-            <p className="text-xs text-amber-700 mt-2">
-              Vous n&apos;avez aucun{sponsorItemKind === "machine" ? "e" : ""} {kindName.toLowerCase()} dans
-              votre MarketPlace.
-            </p>
-          ) : sponsorItemsForKind.length === 0 ? (
-            <p className="text-xs text-amber-700 mt-2">
-              Tous vos {kindPlural} ont une publicité active ou en attente. Attendez la fin de la période
-              en cours.
-            </p>
-          ) : excludedCount > 0 ? (
-            <p className="text-xs text-gray-500 mt-2">
-              {excludedCount} {kindName.toLowerCase()}
-              {excludedCount > 1 ? "s" : ""} exclu{sponsorItemKind === "machine" ? "e" : ""}
-              {excludedCount > 1 ? "s" : ""} (publicité active ou en attente)
-            </p>
-          ) : null}
-        </div>
+        {isFiche ? (
+          renderFicheSponsorFields()
+        ) : (
+          <>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                {kindName} à mettre en publicité <span className="text-red-500">*</span>
+              </label>
+              <select
+                required
+                value={selectedId}
+                onChange={(e) => {
+                  setSelectedId(e.target.value);
+                  resetSponsorMedia();
+                }}
+                className={`w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 ${focusClass} outline-none`}
+              >
+                <option value="">Sélectionner {kindArticle}</option>
+                {sponsorItemsForKind.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {getItemTitle(item)}
+                  </option>
+                ))}
+              </select>
+              {sponsorKindTotal === 0 ? (
+                <p className="text-xs text-amber-700 mt-2">
+                  Vous n&apos;avez aucun{sponsorItemKind === "machine" ? "e" : ""}{" "}
+                  {kindName.toLowerCase()} dans votre MarketPlace.
+                </p>
+              ) : sponsorItemsForKind.length === 0 ? (
+                <p className="text-xs text-amber-700 mt-2">
+                  Tous vos {kindPlural} ont une publicité active ou en attente. Attendez la fin de la
+                  période en cours.
+                </p>
+              ) : excludedCount > 0 ? (
+                <p className="text-xs text-gray-500 mt-2">
+                  {excludedCount} {kindName.toLowerCase()}
+                  {excludedCount > 1 ? "s" : ""} exclu{sponsorItemKind === "machine" ? "e" : ""}
+                  {excludedCount > 1 ? "s" : ""} (publicité active ou en attente)
+                </p>
+              ) : null}
+            </div>
 
-        {selectedId ? renderSponsorMediaFields(selectedId) : null}
+            {selectedId ? renderSponsorMediaFields(selectedId) : null}
+          </>
+        )}
       </>
     );
   };
@@ -1605,6 +1764,28 @@ function ProductsPageContent() {
           )}
 
           <div className="grid grid-cols-1 gap-3">
+            {(item.kind === "product" || item.kind === "machine") && (
+              <OrderLimitControl
+                kind={item.kind}
+                itemId={item.id}
+                initialMaxOrderQty={pickMaxOrderQtyFromUnique(item.unique_data)}
+                onSaved={(maxOrderQty) => {
+                  setMarketplaceItems((prev) =>
+                    prev.map((row) => {
+                      if (row.id !== item.id || row.kind !== item.kind) return row;
+                      const unique_data = { ...row.unique_data };
+                      if (maxOrderQty == null) {
+                        delete unique_data.maxOrderQty;
+                        delete unique_data.max_order_qty;
+                      } else {
+                        unique_data.maxOrderQty = maxOrderQty;
+                      }
+                      return { ...row, unique_data };
+                    })
+                  );
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => void handleToggleRecommended(item)}
