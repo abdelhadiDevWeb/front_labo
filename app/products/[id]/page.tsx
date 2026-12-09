@@ -34,8 +34,12 @@ import SupplierDeliveryNotes from "@/components/SupplierDeliveryNotes";
 import QuantityInput from "@/components/QuantityInput";
 import StartChatButton from "@/components/chat/StartChatButton";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import PreReserveButton from "@/components/PreReserveButton";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { resolveWilayaCode } from "@/lib/algeria-wilayas";
+import { resolveOrderMaxQuantity } from "@/lib/order-quantity";
 
 const getMediaUrl = (mediaPath: string) => {
   return buildMediaUrl(mediaPath) || "";
@@ -155,6 +159,10 @@ export default function ProductDetailPage() {
       : null;
   const outOfStock = product.quantity === 0;
   const mediaBox = "w-full aspect-square sm:aspect-auto sm:h-80 md:h-96";
+  const orderMaxQty = resolveOrderMaxQuantity(
+    typeof product.quantity === "number" ? product.quantity : undefined,
+    product.maxOrderQty
+  );
 
   return (
     <div className="min-h-screen bg-gray-50 pb-[calc(6rem+var(--lab-nav-offset,0px))] lg:pb-0">
@@ -347,13 +355,7 @@ export default function ProductDetailPage() {
                   ) : null}
                 </div>
                 {userRole ? (
-                  <span
-                    className={`shrink-0 px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-sm font-semibold ${
-                      outOfStock ? "bg-red-100 text-red-800" : "bg-green-100 text-green-800"
-                    }`}
-                  >
-                    {outOfStock ? "Rupture" : "En stock"}
-                  </span>
+                  <StockAvailabilityBadge available={!outOfStock} />
                 ) : null}
               </div>
               <div className="mt-3 border-t border-gray-100 pt-3 lg:hidden">
@@ -433,7 +435,7 @@ export default function ProductDetailPage() {
                         </div>
                       </a>
                     )}
-                    {product.supplier.address && (
+                    {product.supplier.address ? (
                       <div className="flex items-center gap-3 p-2">
                         <MapPin className="w-5 h-5 shrink-0 text-gray-400" />
                         <div className="min-w-0">
@@ -441,8 +443,13 @@ export default function ProductDetailPage() {
                           <p className="font-semibold text-gray-900">{product.supplier.address}</p>
                         </div>
                       </div>
-                    )}
-                    {isAuthenticated && product.supplier.id && (
+                    ) : null}
+                    {product.supplier.usesFacturation ? (
+                      <div className="px-2 pt-2">
+                        <FacturationBadge />
+                      </div>
+                    ) : null}
+                    {isAuthenticated && product.supplier.id ? (
                       <div className="pt-3">
                         <StartChatButton
                           supplierId={product.supplier.id}
@@ -451,7 +458,7 @@ export default function ProductDetailPage() {
                           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
                         />
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </SupplierNameGate>
               </div>
@@ -468,8 +475,12 @@ export default function ProductDetailPage() {
                         <Package className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[11px] sm:text-sm text-gray-600">En stock</p>
-                        <p className="text-base sm:text-xl font-bold text-blue-700">{product.quantity}</p>
+                        <p className="text-[11px] sm:text-sm text-gray-600 mb-1">Disponibilité</p>
+                        <StockAvailabilityBadge
+                          available={!outOfStock}
+                          variant="button"
+                          className="px-3 py-1 text-xs"
+                        />
                       </div>
                     </div>
                     <div className="p-3 sm:p-4 bg-yellow-50 rounded-xl border border-yellow-200 flex items-center gap-2.5 sm:gap-3">
@@ -502,26 +513,54 @@ export default function ProductDetailPage() {
                     <QuantityInput
                       value={quantity}
                       onChange={setQuantity}
-                      max={typeof product.quantity === "number" ? product.quantity : undefined}
+                      max={orderMaxQty}
                       disabled={outOfStock}
                     />
-                    {product.quantity > 0 && (
+                    {!outOfStock &&
+                      ((product.maxOrderQty != null && product.maxOrderQty > 0) ||
+                        (orderMaxQty != null && quantity >= orderMaxQty)) && (
                       <p className="text-xs text-gray-500 mt-2">
-                        {product.quantity} disponible{product.quantity > 1 ? "s" : ""}
-                        {quantity >= product.quantity && " — quantité maximale atteinte"}
+                        {product.maxOrderQty != null && product.maxOrderQty > 0
+                          ? `Max ${product.maxOrderQty} / commande`
+                          : ""}
+                        {orderMaxQty != null &&
+                          quantity >= orderMaxQty &&
+                          " — quantité maximale atteinte"}
                       </p>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleAddToCart}
-                    disabled={outOfStock}
-                    className="w-full py-4 px-6 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-bold text-lg hover:from-blue-700 hover:to-cyan-700 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <ShoppingCart className="w-6 h-6" />
-                    {outOfStock ? "Rupture de stock" : "Ajouter au panier"}
-                  </button>
+                  {outOfStock ? (
+                    isAuthenticated && product.supplier?.id ? (
+                      <PreReserveButton
+                        productId={product.id}
+                        name={product.name}
+                        price={product.price}
+                        image={product.images?.[0]}
+                        supplierId={product.supplier.id}
+                        supplierName={product.supplier.name}
+                        className="w-full py-4 px-6 rounded-xl font-bold text-lg bg-amber-600 text-white hover:bg-amber-700 shadow-lg flex items-center justify-center gap-2"
+                        label="Pré-réserver ce produit"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setLoginAlertOpen(true)}
+                        className="w-full py-4 px-6 rounded-xl font-bold text-lg bg-amber-600 text-white hover:bg-amber-700 shadow-lg"
+                      >
+                        Pré-réserver ce produit
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleAddToCart}
+                      className="w-full py-4 px-6 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-bold text-lg hover:from-blue-700 hover:to-cyan-700 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+                    >
+                      <ShoppingCart className="w-6 h-6" />
+                      Ajouter au panier
+                    </button>
+                  )}
                 </div>
               </>
             ) : null}
@@ -533,22 +572,46 @@ export default function ProductDetailPage() {
       <div className="app-action-bar fixed inset-x-0 z-30 border-t border-gray-200 bg-white/95 px-3 pt-2.5 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden">
         {userRole ? (
           <div className="flex items-center gap-2.5">
-            <QuantityInput
-              size="sm"
-              value={quantity}
-              onChange={setQuantity}
-              max={typeof product.quantity === "number" ? product.quantity : undefined}
-              disabled={outOfStock}
-            />
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={outOfStock}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 px-3 text-sm font-semibold text-white shadow-md active:opacity-90 disabled:opacity-50"
-            >
-              <ShoppingCart className="h-4 w-4" />
-              {outOfStock ? "Rupture de stock" : "Ajouter au panier"}
-            </button>
+            {outOfStock ? (
+              isAuthenticated && product.supplier?.id ? (
+                <PreReserveButton
+                  productId={product.id}
+                  name={product.name}
+                  price={product.price}
+                  image={product.images?.[0]}
+                  supplierId={product.supplier.id}
+                  supplierName={product.supplier.name}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-600 px-3 text-sm font-semibold text-white shadow-md hover:bg-amber-700"
+                  label="Pré-réserver"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLoginAlertOpen(true)}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-amber-600 px-3 text-sm font-semibold text-white shadow-md"
+                >
+                  Pré-réserver
+                </button>
+              )
+            ) : (
+              <>
+                <QuantityInput
+                  size="sm"
+                  value={quantity}
+                  onChange={setQuantity}
+                  max={orderMaxQty}
+                  disabled={outOfStock}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 px-3 text-sm font-semibold text-white shadow-md active:opacity-90"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                  Ajouter au panier
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <Link

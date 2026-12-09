@@ -33,6 +33,8 @@ import AppLoadingScreen from "@/components/AppLoadingScreen";
 import StartChatButton from "@/components/chat/StartChatButton";
 import StartCallButton from "@/components/call/StartCallButton";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
 
 export default function SupplierDetailsPage() {
   const params = useParams();
@@ -332,10 +334,22 @@ export default function SupplierDetailsPage() {
                       Certifie
                     </span>
                   )}
+                  {supplier.usesFacturation ? (
+                    <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-violet-800">
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Facturation
+                    </span>
+                  ) : null}
                 </div>
                 {supplier.certife && (
                   <p className="text-blue-100 mb-3 sm:mb-4 text-sm sm:text-base">Fournisseur certifie</p>
                 )}
+                {supplier.usesFacturation ? (
+                  <p className="text-blue-100 mb-3 sm:mb-4 text-sm sm:text-base flex items-center gap-2">
+                    <FacturationBadge className="bg-white text-violet-800" />
+                    Ce fournisseur propose la facturation
+                  </p>
+                ) : null}
                 <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-4 text-xs sm:text-sm">
                   <div className="flex items-start gap-2 min-w-0">
                     <Mail className="w-4 h-4 shrink-0 mt-0.5" />
@@ -684,13 +698,7 @@ export default function SupplierDetailsPage() {
                         </div>
                       )}
                       <div className="absolute top-2 right-2">
-                        <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                          product.quantity > 0
-                            ? "bg-green-100 text-green-800"
-                            : "bg-red-100 text-red-800"
-                        }`}>
-                          {product.quantity > 0 ? "En stock" : "Rupture"}
-                        </span>
+                        <StockAvailabilityBadge available={product.quantity > 0} />
                       </div>
                       {product.recommended && (
                         <div className="absolute top-2 left-2">
@@ -721,7 +729,11 @@ export default function SupplierDetailsPage() {
                         className="text-xl font-bold text-blue-600"
                         lockedClassName="text-xs font-medium text-gray-500"
                       />
-                      <span className="text-xs text-gray-500 shrink-0">Qté: {product.quantity}</span>
+                      <StockAvailabilityBadge
+                        available={product.quantity > 0}
+                        variant="button"
+                        className="px-3 py-1 text-[11px]"
+                      />
                     </div>
                     <button
                       onClick={() => handleAddToCart(product._id, product.name, product.price)}

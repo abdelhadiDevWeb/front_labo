@@ -30,6 +30,8 @@ import {
 } from "@/lib/catalog-form-fields";
 import FicheTechniquePanel from "@/components/supplier/FicheTechniquePanel";
 import ExpandableValue from "@/components/ExpandableValue";
+import OrderLimitControl from "@/components/supplier/OrderLimitControl";
+import { pickMaxOrderQtyFromUnique } from "@/lib/order-quantity";
 type CatalogKind = "machine" | "service";
 
 const TITLE_KEYS = ["Désignation", "designation", "name", "nom", "Nom"];
@@ -44,6 +46,10 @@ const HIDDEN_KEYS = new Set([
   "Wilaya",
   "Daira",
   "Commune",
+  "maxOrderQty",
+  "max_order_qty",
+  "limiteCommande",
+  "limite_commande",
 ]);
 
 const pickStr = (data: Record<string, unknown>, keys: string[], fallback = ""): string => {
@@ -569,30 +575,52 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
               </div>
             </div>
           ) : (
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditing(true);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl font-semibold hover:bg-green-700 transition-all flex items-center justify-center gap-2"
-              >
-                <Edit className="w-5 h-5" />
-                <span>Modifier</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={isDeleting}
-                className="px-4 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isDeleting ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-5 h-5" />
-                )}
-              </button>
+            <div className="space-y-3">
+              {kind === "machine" && item ? (
+                <OrderLimitControl
+                  kind="machine"
+                  itemId={item.id}
+                  initialMaxOrderQty={pickMaxOrderQtyFromUnique(item.unique_data)}
+                  onSaved={(maxOrderQty) => {
+                    setItem((prev) => {
+                      if (!prev) return prev;
+                      const unique_data = { ...(prev.unique_data || {}) };
+                      if (maxOrderQty == null) {
+                        delete unique_data.maxOrderQty;
+                        delete unique_data.max_order_qty;
+                      } else {
+                        unique_data.maxOrderQty = maxOrderQty;
+                      }
+                      return { ...prev, unique_data };
+                    });
+                  }}
+                />
+              ) : null}
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditing(true);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl font-semibold hover:bg-green-700 transition-all flex items-center justify-center gap-2"
+                >
+                  <Edit className="w-5 h-5" />
+                  <span>Modifier</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={isDeleting}
+                  className="px-4 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isDeleting ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-5 h-5" />
+                  )}
+                </button>
+              </div>
             </div>
           )}
         </div>

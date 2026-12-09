@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { getApiUrl, parseResponseJson } from "@/lib/api-config";
-import { validatePdfFile } from "@/lib/file-validation";
+import { DOCUMENT_FILE_ACCEPT, validateDocumentFile } from "@/lib/file-validation";
 import { validateOnboardingRedirect } from "@/lib/security";
 import { useOnboardingBackGuard } from "@/components/OnboardingBackGuard";
 import { uploadFormDataWithProgress } from "@/lib/upload-with-progress";
@@ -105,7 +105,7 @@ function SupplierUploadForm() {
       setFiles((prev) => ({ ...prev, [field]: null }));
       return;
     }
-    const validation = await validatePdfFile(file);
+    const validation = await validateDocumentFile(file);
     if (!validation.valid) {
       setError(validation.error || "Fichier invalide");
       return;
@@ -164,9 +164,9 @@ function SupplierUploadForm() {
     ].filter(Boolean) as File[];
 
     for (const file of toValidate) {
-      const validation = await validatePdfFile(file);
+      const validation = await validateDocumentFile(file);
       if (!validation.valid) {
-        setError(validation.error || "Fichier PDF invalide");
+        setError(validation.error || "Fichier invalide");
         return;
       }
     }
@@ -280,12 +280,12 @@ function SupplierUploadForm() {
               >
                 <Upload className="w-6 h-6 mb-1 text-gray-400" />
                 <p className="text-xs text-gray-500">
-                  <span className="font-semibold">Remplacer ce PDF</span>
+                  <span className="font-semibold">Remplacer (PDF ou image)</span>
                 </p>
                 <input
                   type="file"
                   className="hidden"
-                  accept="application/pdf"
+                  accept={DOCUMENT_FILE_ACCEPT}
                   disabled={isLoading}
                   onChange={(e) =>
                     void handleFileChange(field, e.target.files?.[0] || null)
@@ -305,17 +305,17 @@ function SupplierUploadForm() {
                 <Upload className="w-8 h-8 sm:w-10 sm:h-10 mb-2 sm:mb-3 text-gray-400 group-hover:text-blue-600 transition-colors" />
                 <p className="mb-2 text-sm text-gray-500">
                   <span className="font-semibold">
-                    <span className="sm:hidden">Touchez pour choisir un PDF</span>
+                    <span className="sm:hidden">Touchez pour choisir PDF ou image</span>
                     <span className="hidden sm:inline">Cliquez pour télécharger</span>
                   </span>
                   <span className="hidden sm:inline"> ou glissez-déposez</span>
                 </p>
-                <p className="text-xs text-gray-500">PDF uniquement (MAX. 5MB)</p>
+                <p className="text-xs text-gray-500">PDF ou image (MAX. 5MB)</p>
               </div>
               <input
                 type="file"
                 className="hidden"
-                accept="application/pdf"
+                accept={DOCUMENT_FILE_ACCEPT}
                 disabled={isLoading}
                 onChange={(e) =>
                   void handleFileChange(field, e.target.files?.[0] || null)
@@ -440,9 +440,9 @@ function SupplierUploadForm() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-6">
-                {renderField("Tax_number", "Numéro Fiscal (PDF)")}
-                {renderField("identity", "Pièce d'identité (PDF)")}
-                {renderField("commercial_register", "Registre du Commerce (PDF)")}
+                {renderField("Tax_number", "Numéro Fiscal (PDF ou image)")}
+                {renderField("identity", "Pièce d'identité (PDF ou image)")}
+                {renderField("commercial_register", "Registre du Commerce (PDF ou image)")}
 
                 <div className="pt-4 flex flex-col sm:flex-row gap-3">
                   {hasExistingDocs && !hasAnyNewFile && (

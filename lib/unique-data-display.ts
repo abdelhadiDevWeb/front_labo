@@ -11,6 +11,19 @@ const HIDDEN_UNIQUE_KEYS = new Set([
   "purchasePrice",
   "Prix HT",
   "prixHT",
+  // Never expose raw stock numbers to labs
+  "quantity",
+  "Quantity",
+  "Quantité",
+  "quantite",
+  "Quantite",
+  "qte",
+  "Qté",
+  "Qte",
+  "Stock",
+  "stock",
+  "first_qu",
+  "firstQu",
 ]);
 
 const TITLE_KEYS = ["Désignation", "designation", "name", "nom", "Nom"];
@@ -84,7 +97,17 @@ export const getUniqueDataEntries = (
 
   const entries = Object.entries(data).filter(([key, value]) => {
     if (exclude.has(key)) return false;
-    if (TITLE_KEYS.some((t) => t.toLowerCase() === key.toLowerCase())) return false;
+    const keyLower = key.toLowerCase().trim();
+    if (TITLE_KEYS.some((t) => t.toLowerCase() === keyLower)) return false;
+    if (
+      [...HIDDEN_UNIQUE_KEYS].some((h) => h.toLowerCase() === keyLower) ||
+      keyLower.includes("quantit") ||
+      keyLower === "stock" ||
+      keyLower === "qte" ||
+      keyLower === "qté"
+    ) {
+      return false;
+    }
     if (value === undefined || value === null || value === "") return false;
     if (Array.isArray(value)) return false;
     if (typeof value === "object") return false;
@@ -125,7 +148,6 @@ export const productToUniqueData = (product: {
   if (product.price != null) d["Prix TTC"] = product.price;
   if (product.sellingPrice != null) d.sellingPrice = product.sellingPrice;
   if (product.purchasePrice != null) d.purchasePrice = product.purchasePrice;
-  if (product.quantity != null) d.quantity = product.quantity;
   if (product.deliveryTime) d.deliveryTime = product.deliveryTime;
   if (product.productType) d.productType = product.productType;
   return d;

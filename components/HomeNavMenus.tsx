@@ -29,6 +29,7 @@ import {
   Package,
   Percent,
   Radio,
+  ShoppingBag,
   ShoppingCart,
   UserCircle,
   UserPlus,
@@ -185,11 +186,13 @@ function HeaderHoverMenu({
   label,
   items,
   alertHrefs = [],
+  icon: LabelIcon,
 }: {
   label: string;
   items: HeaderMenuLink[];
   /** Items flagged with a red dot (the menu label gets one too). */
   alertHrefs?: string[];
+  icon?: LucideIcon;
 }) {
   const [open, setOpen] = useState(false);
   const alertSet = new Set(alertHrefs);
@@ -209,13 +212,14 @@ function HeaderHoverMenu({
     >
       <button
         type="button"
-        className={`flex items-center gap-1 transition-all duration-200 font-medium text-sm uppercase tracking-wide ${
+        className={`flex items-center gap-1.5 transition-all duration-200 font-medium text-sm uppercase tracking-wide ${
           open ? "text-blue-600" : "text-gray-700"
         }`}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={hasAnyAlert ? `${label} — nouveautés` : undefined}
+        aria-label={hasAnyAlert ? `${label} — nouveautés` : label}
       >
+        {LabelIcon ? <LabelIcon className="w-4 h-4 shrink-0" aria-hidden /> : null}
         <span className="relative">
           {label}
           <span
@@ -259,6 +263,32 @@ function HeaderHoverMenu({
         </div>
       )}
     </div>
+  );
+}
+
+export const RESERVES_MENU: HeaderMenuLink[] = [
+  {
+    href: "/orders",
+    label: "Réservation",
+    icon: ShoppingBag,
+    hoverClass: "hover:bg-blue-50 hover:text-blue-600",
+  },
+  {
+    href: "/pre-reservations",
+    label: "Pré-réservation",
+    icon: ClipboardList,
+    hoverClass: "hover:bg-amber-50 hover:text-amber-700",
+  },
+];
+
+/** Lab header: hover Mes Réserves → Réservation / Pré-réservation. */
+export function LabReservesHoverMenu() {
+  return (
+    <HeaderHoverMenu
+      label="Mes Réserves"
+      icon={ShoppingBag}
+      items={RESERVES_MENU}
+    />
   );
 }
 
@@ -450,7 +480,7 @@ export function MobileNavDrawer({
                   </p>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-4 gap-2">
+              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
                 <button
                   type="button"
                   onClick={() => {
@@ -472,8 +502,16 @@ export function MobileNavDrawer({
                   onClick={onClose}
                   className="flex flex-col items-center gap-1 rounded-xl border border-gray-100 bg-white py-2.5 text-xs font-semibold text-gray-700 shadow-sm active:bg-gray-50"
                 >
-                  <ClipboardList className="h-5 w-5 text-cyan-700" />
-                  Réserves
+                  <ShoppingBag className="h-5 w-5 text-blue-600" />
+                  Réservation
+                </Link>
+                <Link
+                  href="/pre-reservations"
+                  onClick={onClose}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-gray-100 bg-white py-2.5 text-xs font-semibold text-gray-700 shadow-sm active:bg-gray-50"
+                >
+                  <ClipboardList className="h-5 w-5 text-amber-600" />
+                  Pré-résa
                 </Link>
                 <Link
                   href="/messages"

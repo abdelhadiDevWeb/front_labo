@@ -594,6 +594,8 @@ export default function StatisticsPage() {
         </p>
       </div>
 
+      {!isLimited && <AdminUsersStatsSection />}
+
       {/* Stats Grid — denser on small laptops */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3 xl:gap-4">
         {stats.map((stat, index) => {
@@ -781,11 +783,6 @@ export default function StatisticsPage() {
         )}
       </div>
 
-      {!isLimited && (
-        <div className="mt-6">
-          <AdminUsersStatsSection />
-        </div>
-      )}
     </div>
   );
 }

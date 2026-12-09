@@ -63,15 +63,23 @@ function ConfirmEmailContent() {
       if (profile.data.email_confirme !== false) {
         const role = profile.data.role;
         const fallback =
-          role === "supplier"
-            ? "/supplier/upload-documents"
-            : "/client/upload-documents?fresh=1";
+          role === "sou-admin-supplier"
+            ? "/dashboard-supplier"
+            : role === "supplier" || role === "supplier_Onlylive"
+              ? "/supplier/upload-documents"
+              : "/client/upload-documents?fresh=1";
         router.replace(fallback);
         return;
       }
       if (!cancelled) {
         setEmail(profile.data.email || "");
-        setRole(profile.data.role === "supplier" ? "supplier" : "client");
+        setRole(
+          profile.data.role === "supplier" ||
+            profile.data.role === "supplier_Onlylive" ||
+            profile.data.role === "sou-admin-supplier"
+            ? "supplier"
+            : "client"
+        );
         setReady(true);
       }
     };
@@ -131,9 +139,12 @@ function ConfirmEmailContent() {
         setIsVerified(true);
         const redirect =
           validateOnboardingRedirect(result.data?.redirectTo) ||
-          (result.data?.role === "supplier"
-            ? "/supplier/upload-documents"
-            : "/client/upload-documents?fresh=1");
+          (result.data?.role === "sou-admin-supplier"
+            ? "/dashboard-supplier"
+            : result.data?.role === "supplier" ||
+                result.data?.role === "supplier_Onlylive"
+              ? "/supplier/upload-documents"
+              : "/client/upload-documents?fresh=1");
         setTimeout(() => {
           window.location.assign(redirect);
         }, 800);

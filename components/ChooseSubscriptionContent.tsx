@@ -12,11 +12,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  getMySubscriptionPlans,
+  getMySubscriptionRequest,
   getPublicSubscriptionPlans,
   registerHandToHandAbonnement,
   submitCcpReceiptAbonnement,
   verifyAbonnementPayment,
   SubscriptionType,
+  type SubscriptionAudience,
 } from "@/lib/api";
 import RegistrationPendingModal from "@/components/RegistrationPendingModal";
 import RegistrationStepper from "@/components/RegistrationStepper";
@@ -26,15 +29,24 @@ import {
   PlanSponsorInfo,
   formatPlanDuration,
 } from "@/components/subscription/PlanFeatures";
+import { isLiveSupplierRole, isSupplierFamilyRole } from "@/lib/user-roles";
 
 interface ChooseSubscriptionContentProps {
-  role: "supplier" | "client";
+  role: "supplier" | "client" | "supplier_Onlylive";
   backHref: string;
   dashboardHref: string;
   pageTitle: string;
   pageSubtitle: string;
   documentLabel: string;
 }
+
+const audienceForChooseRole = (
+  role: ChooseSubscriptionContentProps["role"]
+): SubscriptionAudience => {
+  if (isLiveSupplierRole(role)) return "live_creator";
+  if (isSupplierFamilyRole(role)) return "supplier";
+  return "labo";
+};
 
 export default function ChooseSubscriptionContent({
   role,
@@ -46,6 +58,8 @@ export default function ChooseSubscriptionContent({
 }: ChooseSubscriptionContentProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const stepperRole = isSupplierFamilyRole(role) ? "supplier" : "client";
+  const showSupplierExtras = role === "supplier";
 
   const [plans, setPlans] = useState<SubscriptionType[]>([]);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
@@ -56,15 +70,63 @@ export default function ChooseSubscriptionContent({
   const [showPendingModal, setShowPendingModal] = useState(false);
   const [pendingPlanName, setPendingPlanName] = useState<string | undefined>();
   const [pendingFreePlan, setPendingFreePlan] = useState(false);
+  const [pendingAlreadySent, setPendingAlreadySent] = useState(false);
   const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null);
 
   const loadPlans = useCallback(async () => {
     setIsLoadingPlans(true);
-    const result = await getPublicSubscriptionPlans(role === "supplier" ? "supplier" : "labo");
-    if (result.success && result.data?.subscriptionTypes) {
-      setPlans(result.data.subscriptionTypes);
+    setError(null);
+
+    const existing = await getMySubscriptionRequest();
+    if (
+      existing.success &&
+      existing.data?.request &&
+      !existing.data.request.is_upgrade &&
+      existing.data.request.status === "pending"
+    ) {
+      setPendingPlanName(existing.data.request.typeName);
+      setPendingFreePlan(existing.data.request.price === 0);
+      setPendingAlreadySent(true);
+      setShowPendingModal(true);
+      setIsLoadingPlans(false);
+      return;
+    }
+
+    const expectedAudience = audienceForChooseRole(role);
+
+    // Prefer role-scoped /plans/me (supplier_Onlylive → live_creator only).
+    const mine = await getMySubscriptionPlans();
+    if (mine.success && mine.data?.subscriptionTypes) {
+      // Trust server audience for this account — do not re-filter with a
+      // possibly-wrong UI role (onboarding used to mis-detect as supplier).
+      const audience = mine.data.audience || expectedAudience;
+      const plansForRole = mine.data.subscriptionTypes.filter(
+        (plan) => (plan.type || "supplier") === audience
+      );
+      setPlans(plansForRole.length > 0 ? plansForRole : mine.data.subscriptionTypes);
+      setIsLoadingPlans(false);
+      return;
+    }
+
+    const pub = await getPublicSubscriptionPlans(expectedAudience);
+    if (pub.success && pub.data?.subscriptionTypes) {
+      // Public endpoint may override ?type= with JWT role; keep plans that match
+      // either the expected UI audience or live_creator when role is live.
+      const plansForRole = pub.data.subscriptionTypes.filter((plan) => {
+        const planType = plan.type || "supplier";
+        return (
+          planType === expectedAudience ||
+          (isLiveSupplierRole(role) && planType === "live_creator")
+        );
+      });
+      setPlans(plansForRole);
     } else {
-      setError(result.message || "Impossible de charger les abonnements");
+      setError(
+        mine.message ||
+          pub.message ||
+          "Impossible de charger les abonnements"
+      );
+      setPlans([]);
     }
     setIsLoadingPlans(false);
   }, [role]);
@@ -128,9 +190,14 @@ export default function ChooseSubscriptionContent({
     if (result.success) {
       setPendingPlanName(plan.name);
       setPendingFreePlan(true);
+      setPendingAlreadySent(false);
       setShowPendingModal(true);
     } else {
       setError(result.message || "Une erreur est survenue");
+      if (result.message?.toLowerCase().includes("en cours")) {
+        setPendingAlreadySent(true);
+        setShowPendingModal(true);
+      }
     }
   };
 
@@ -154,9 +221,14 @@ export default function ChooseSubscriptionContent({
 
     if (result.success) {
       setPendingPlanName(selectedPlan.name);
+      setPendingAlreadySent(false);
       setShowPendingModal(true);
     } else {
       setError(result.message || "Une erreur est survenue");
+      if (result.message?.toLowerCase().includes("en cours")) {
+        setPendingAlreadySent(true);
+        setShowPendingModal(true);
+      }
     }
   };
 
@@ -170,9 +242,14 @@ export default function ChooseSubscriptionContent({
 
     if (result.success) {
       setPendingPlanName(selectedPlan.name);
+      setPendingAlreadySent(false);
       setShowPendingModal(true);
     } else {
       setError(result.message || "Une erreur est survenue");
+      if (result.message?.toLowerCase().includes("en cours")) {
+        setPendingAlreadySent(true);
+        setShowPendingModal(true);
+      }
     }
   };
 
@@ -187,7 +264,7 @@ export default function ChooseSubscriptionContent({
             <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
             <span>Retour aux documents</span>
           </Link>
-          <RegistrationStepper role={role} current={4} className="mb-5 sm:mb-6 max-w-lg" />
+          <RegistrationStepper role={stepperRole} current={4} className="mb-5 sm:mb-6 max-w-lg" />
           <h1 className="text-2xl sm:text-4xl font-bold text-gray-900 mb-1 sm:mb-2">{pageTitle}</h1>
           <p className="text-sm sm:text-base text-gray-600">{pageSubtitle}</p>
         </div>
@@ -235,7 +312,7 @@ export default function ChooseSubscriptionContent({
                       <span>Durée de l&apos;abonnement&nbsp;: {formatPlanDuration(plan.time)}</span>
                     </div>
                     <PlanMaxProductsInfo plan={plan} role={role} />
-                    {role === "supplier" && <PlanSponsorInfo plan={plan} />}
+                    {showSupplierExtras && <PlanSponsorInfo plan={plan} />}
                   </div>
                   <div className="mt-auto">
                     {isFreeLabPlan(plan) ? (
@@ -290,9 +367,9 @@ export default function ChooseSubscriptionContent({
                   <p className="text-gray-500 text-sm mt-1">
                     Durée de l&apos;abonnement&nbsp;: {formatPlanDuration(selectedPlan.time)}
                   </p>
-                  {role === "supplier" && (
+                  {showSupplierExtras && (
                     <div className="mt-4 text-left max-w-sm mx-auto space-y-2">
-                      <PlanMaxProductsInfo plan={selectedPlan} role={role} />
+                      <PlanMaxProductsInfo plan={selectedPlan} role="supplier" />
                       <PlanSponsorInfo plan={selectedPlan} />
                     </div>
                   )}
@@ -315,10 +392,15 @@ export default function ChooseSubscriptionContent({
 
       <RegistrationPendingModal
         open={showPendingModal}
-        title="Demande enregistrée !"
+        title={
+          pendingAlreadySent
+            ? "Votre demande est en cours de traitement"
+            : "Demande enregistrée !"
+        }
         documentLabel={documentLabel}
         selectedPlanName={pendingPlanName}
         freePlan={pendingFreePlan}
+        alreadyPending={pendingAlreadySent}
       />
     </div>
   );

@@ -15,6 +15,7 @@ const ALLOWED_ONBOARDING_REDIRECTS = new Set([
   "/supplier/upload-documents",
   "/client/choose-subscription",
   "/supplier/choose-subscription",
+  "/dashboard-supplier",
 ]);
 
 export const validateOnboardingRedirect = (path: string | undefined | null): string | null => {

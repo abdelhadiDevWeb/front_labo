@@ -30,15 +30,16 @@ function Tile({ product }: { product: SponsoredPublicProduct }) {
     ? getMediaUrl(product.sponsorImage || product.images[0])
     : null;
   const priceLabel = formatCatalogPriceDa(product.price, 0);
-  const detail = [product.brand, product.category].filter(Boolean).join(" · ");
+  const isFiche = Boolean(product.isFiche || product.itemType === "fiche");
+  const detail = isFiche
+    ? product.supplier?.name || ""
+    : [product.brand, product.category].filter(Boolean).join(" · ");
+  const href = catalogItemHref(product.itemType, product.id);
+  const className = "group relative block h-full w-full overflow-hidden bg-white";
+  const style = { height: STRIP_H } as const;
 
-  return (
-    <Link
-      href={catalogItemHref(product.itemType, product.id)}
-      className="group relative block h-full w-full overflow-hidden bg-white"
-      style={{ height: STRIP_H }}
-      aria-label={product.name}
-    >
+  const body = (
+    <>
       {image ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -64,9 +65,25 @@ function Tile({ product }: { product: SponsoredPublicProduct }) {
         {detail ? (
           <span className="truncate text-[10px] leading-tight text-white/70">{detail}</span>
         ) : null}
-        <span className="text-xs font-semibold leading-tight text-white">{priceLabel}</span>
+        {!isFiche ? (
+          <span className="text-xs font-semibold leading-tight text-white">{priceLabel}</span>
+        ) : null}
       </div>
-    </Link>
+    </>
+  );
+
+  if (href) {
+    return (
+      <Link href={href} className={className} style={style} aria-label={product.name}>
+        {body}
+      </Link>
+    );
+  }
+
+  return (
+    <div className={className} style={style} aria-label={product.name}>
+      {body}
+    </div>
   );
 }
 

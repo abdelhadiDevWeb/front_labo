@@ -37,8 +37,12 @@ import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import BackButton from "@/components/BackButton";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import SupplierDeliveryNotes from "@/components/SupplierDeliveryNotes";
+import FacturationBadge from "@/components/FacturationBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
 import QuantityInput from "@/components/QuantityInput";
+import { resolveOrderMaxQuantity } from "@/lib/order-quantity";
 import StartChatButton from "@/components/chat/StartChatButton";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 import RecommendedBadge from "@/components/RecommendedBadge";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { resolveWilayaCode } from "@/lib/algeria-wilayas";
@@ -265,14 +269,8 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
                     </div>
                   ) : null}
                 </div>
-                {canSeePrice && isMachine ? (
-                  <span
-                    className={`shrink-0 px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-sm font-semibold ${
-                      outOfStock ? "bg-red-100 text-red-800" : "bg-green-100 text-green-800"
-                    }`}
-                  >
-                    {outOfStock ? "Rupture" : "En stock"}
-                  </span>
+                {canSeePrice ? (
+                  <StockAvailabilityBadge available={!outOfStock} />
                 ) : null}
               </div>
               <div className="mt-3 border-t border-gray-100 pt-3">
@@ -352,7 +350,7 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
                         </div>
                       </a>
                     )}
-                    {item.supplier.address && (
+                    {item.supplier.address ? (
                       <div className="flex items-center gap-3 p-2">
                         <MapPin className="w-5 h-5 shrink-0 text-gray-400" />
                         <div className="min-w-0">
@@ -360,9 +358,29 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
                           <p className="font-semibold text-gray-900">{item.supplier.address}</p>
                         </div>
                       </div>
-                    )}
-                    {canSeePrice && item.supplier.id && (
-                      <div className="pt-3">
+                    ) : null}
+                    {item.supplier.usesFacturation ? (
+                      <div className="px-2 pt-2">
+                        <FacturationBadge />
+                      </div>
+                    ) : null}
+                    {canSeePrice && item.supplier.id ? (
+                      <div className="pt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                        {isMachine ? (
+                          <AskMachinePriceButton
+                            supplierId={item.supplier.id}
+                            machineId={item.id}
+                            machine={{
+                              name: item.name,
+                              brand: item.brand,
+                              category: item.category,
+                              sousCategory: item.sousCategory,
+                              deliveryTime: item.deliveryTime,
+                            }}
+                            onNeedLogin={() => setLoginAlertOpen(true)}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-60 sm:w-auto"
+                          />
+                        ) : null}
                         <StartChatButton
                           supplierId={item.supplier.id}
                           productId={item.id}
@@ -370,7 +388,7 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
                           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
                         />
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 </SupplierNameGate>
               </div>
@@ -394,13 +412,24 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
               <div className={`${CARD} hidden lg:block space-y-4`}>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Quantité</label>
-                  <QuantityInput value={quantity} onChange={setQuantity} max={stock} disabled={outOfStock} />
-                  {stock !== undefined && stock > 0 && (
-                    <p className="text-xs text-gray-500 mt-2">
-                      {stock} disponible{stock > 1 ? "s" : ""}
-                      {quantity >= stock && " — quantité maximale atteinte"}
-                    </p>
-                  )}
+                  <QuantityInput
+                    value={quantity}
+                    onChange={setQuantity}
+                    max={orderMaxQty}
+                    disabled={outOfStock}
+                  />
+                  {!outOfStock &&
+                    ((item.maxOrderQty != null && item.maxOrderQty > 0) ||
+                      (orderMaxQty != null && quantity >= orderMaxQty)) && (
+                      <p className="text-xs text-gray-500 mt-2">
+                        {item.maxOrderQty != null && item.maxOrderQty > 0
+                          ? `Max ${item.maxOrderQty} / commande`
+                          : ""}
+                        {orderMaxQty != null &&
+                          quantity >= orderMaxQty &&
+                          " — quantité maximale atteinte"}
+                      </p>
+                    )}
                 </div>
                 <button
                   type="button"
@@ -411,6 +440,21 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
                   <ShoppingCart className="w-5 h-5" />
                   {outOfStock ? "Rupture de stock" : "Réserver"}
                 </button>
+                {item.supplier?.id ? (
+                  <AskMachinePriceButton
+                    supplierId={item.supplier.id}
+                    machineId={item.id}
+                    machine={{
+                      name: item.name,
+                      brand: item.brand,
+                      category: item.category,
+                      sousCategory: item.sousCategory,
+                      deliveryTime: item.deliveryTime,
+                    }}
+                    onNeedLogin={() => setLoginAlertOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-violet-600 bg-white py-3 text-sm font-bold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -429,17 +473,42 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
               Se connecter pour voir le prix et réserver
             </Link>
           ) : isMachine ? (
-            <div className="flex items-center gap-2.5">
-              <QuantityInput size="sm" value={quantity} onChange={setQuantity} max={stock} disabled={outOfStock} />
-              <button
-                type="button"
-                onClick={() => void handleReserve()}
-                disabled={outOfStock}
-                className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 px-3 text-sm font-semibold text-white shadow-md active:opacity-90 disabled:opacity-50"
-              >
-                <ShoppingCart className="h-4 w-4" />
-                {outOfStock ? "Rupture de stock" : "Réserver"}
-              </button>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2.5">
+                <QuantityInput
+                  size="sm"
+                  value={quantity}
+                  onChange={setQuantity}
+                  max={orderMaxQty}
+                  disabled={outOfStock}
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleReserve()}
+                  disabled={outOfStock}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 px-3 text-sm font-semibold text-white shadow-md active:opacity-90 disabled:opacity-50"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                  {outOfStock ? "Rupture" : "Réserver"}
+                </button>
+              </div>
+              {item?.supplier?.id ? (
+                <AskMachinePriceButton
+                  supplierId={item.supplier.id}
+                  machineId={item.id}
+                  machine={{
+                    name: item.name,
+                    brand: item.brand,
+                    category: item.category,
+                    sousCategory: item.sousCategory,
+                    deliveryTime: item.deliveryTime,
+                  }}
+                  compact
+                  label="Demander le prix au fournisseur"
+                  onNeedLogin={() => setLoginAlertOpen(true)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-violet-600 bg-white text-sm font-semibold text-violet-700 active:bg-violet-50 disabled:opacity-60"
+                />
+              ) : null}
             </div>
           ) : supplierPhone ? (
             <a

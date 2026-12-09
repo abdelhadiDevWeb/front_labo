@@ -57,6 +57,26 @@ export const validateImageFile = async (
   return { valid: true };
 };
 
+/** Identity / registration docs: PDF or image only. */
+export const validateDocumentFile = async (
+  file: File,
+  maxSizeMb = 5
+): Promise<FileValidationResult> => {
+  if (file.type === PDF_MIME) {
+    return validatePdfFile(file, maxSizeMb);
+  }
+  if (IMAGE_MIMES.has(file.type)) {
+    return validateImageFile(file, maxSizeMb);
+  }
+  return {
+    valid: false,
+    error: "Seuls les fichiers PDF ou images (JPEG, PNG, WebP, GIF) sont acceptés",
+  };
+};
+
+export const DOCUMENT_FILE_ACCEPT =
+  "application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png,image/webp,.webp,image/gif,.gif";
+
 export const validatePaymentProofFile = async (file: File): Promise<FileValidationResult> => {
   return validatePdfFile(file, 10);
 };

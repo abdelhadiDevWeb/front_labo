@@ -23,11 +23,13 @@ interface Order {
   _id: string;
   total: number;
   products: Array<{
+    _id?: string;
     productId: string;
     name: string;
     price: number;
     quantity: number;
     itemType?: "product" | "machine";
+    lineStatus?: "pending" | "accepted" | "rejected";
   }>;
   idBuyer: string;
   idSupplier: {
@@ -519,10 +521,22 @@ export default function OrdersPage() {
                   <div className="mb-4">
                     <h4 className="font-semibold text-gray-900 mb-2">Articles:</h4>
                     <div className="space-y-2">
-                      {order.products.map((product, index) => (
+                      {order.products.map((product, index) => {
+                        const lineStatus =
+                          product.lineStatus === "accepted" ||
+                          product.lineStatus === "rejected"
+                            ? product.lineStatus
+                            : "pending";
+                        return (
                         <div
-                          key={index}
-                          className="flex items-center justify-between gap-3 p-3 bg-gray-50 rounded-lg"
+                          key={product._id || index}
+                          className={`flex items-center justify-between gap-3 p-3 rounded-lg ${
+                            lineStatus === "accepted"
+                              ? "bg-green-50 border border-green-100"
+                              : lineStatus === "rejected"
+                                ? "bg-red-50 border border-red-100"
+                                : "bg-gray-50"
+                          }`}
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -532,6 +546,21 @@ export default function OrdersPage() {
                                   Machine
                                 </span>
                               )}
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  lineStatus === "accepted"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : lineStatus === "rejected"
+                                      ? "bg-red-100 text-red-700"
+                                      : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {lineStatus === "accepted"
+                                  ? "Accepté"
+                                  : lineStatus === "rejected"
+                                    ? "Refusé"
+                                    : "En attente"}
+                              </span>
                             </div>
                             <p className="text-sm text-gray-600">
                               {product.price.toFixed(2)} DA × {product.quantity}
@@ -541,7 +570,8 @@ export default function OrdersPage() {
                             {(product.price * product.quantity).toFixed(2)} DA
                           </p>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 

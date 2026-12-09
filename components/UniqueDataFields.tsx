@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { FileText, Lock } from "lucide-react";
 import {
   getGuestUniqueDataEntries,
   getUniqueDataEntries,
 } from "@/lib/unique-data-display";
 import { isPriceFieldKey } from "@/lib/catalog-price";
+import { isFicheTechniqueField } from "@/lib/catalog-form-fields";
+import {
+  isFicheTechniquePdfValue,
+} from "@/lib/fiche-technique-url";
+import { getMediaUrl } from "@/lib/media-url";
 import AntiCapturePrice from "@/components/AntiCapturePrice";
 
 type Props = {
@@ -52,27 +57,46 @@ export default function UniqueDataFields({
     <div className={`space-y-2 ${className}`}>
       {entries.length > 0 ? (
         <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 space-y-1.5 max-h-40 overflow-y-auto">
-          {entries.map(([key, value]) => (
-            <div
-              key={key}
-              className="flex justify-between gap-3 text-xs sm:text-sm border-b border-gray-100 last:border-0 pb-1 last:pb-0"
-            >
-              <span className="text-gray-500 font-medium shrink-0">{key}</span>
-              {protectPrices && isPriceFieldKey(key) ? (
-                <AntiCapturePrice
-                  text={String(value)}
-                  fontSize={22}
-                  color="#111827"
-                  background="#f9fafb"
-                  className="ml-auto"
-                />
-              ) : (
-                <span className="text-gray-900 text-right break-all font-semibold">
-                  {value}
-                </span>
-              )}
-            </div>
-          ))}
+          {entries.map(([key, value]) => {
+            const isFiche =
+              isFicheTechniqueField(key) && isFicheTechniquePdfValue(value);
+            const pdfUrl = isFiche ? getMediaUrl(String(value)) : "";
+
+            return (
+              <div
+                key={key}
+                className="flex justify-between gap-3 text-xs sm:text-sm border-b border-gray-100 last:border-0 pb-1 last:pb-0 items-center"
+              >
+                <span className="text-gray-500 font-medium shrink-0">{key}</span>
+                {protectPrices && isPriceFieldKey(key) ? (
+                  <AntiCapturePrice
+                    text={String(value)}
+                    fontSize={22}
+                    color="#111827"
+                    background="#f9fafb"
+                    className="ml-auto"
+                  />
+                ) : isFiche && pdfUrl ? (
+                  <a
+                    href={pdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] sm:text-xs font-semibold hover:bg-emerald-700 transition-colors shrink-0"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    Voir le PDF
+                  </a>
+                ) : isFicheTechniqueField(key) ? (
+                  <span className="text-gray-400 text-xs italic">Non disponible</span>
+                ) : (
+                  <span className="text-gray-900 text-right break-all font-semibold">
+                    {value}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : null}
 

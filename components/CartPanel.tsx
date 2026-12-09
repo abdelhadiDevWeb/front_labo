@@ -434,7 +434,7 @@ export default function CartPanel({ isOpen, onClose }: CartPanelProps) {
                           item.maxQuantity > 0 &&
                           item.quantity >= item.maxQuantity && (
                             <span className="w-full text-xs text-amber-600">
-                              Maximum disponible : {item.maxQuantity}
+                              Maximum autorisé : {item.maxQuantity}
                             </span>
                           )}
                       </div>

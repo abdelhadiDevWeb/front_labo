@@ -28,6 +28,7 @@ import {
   Package,
   DollarSign,
   Check,
+  User,
 } from "lucide-react";
 import {
   ClientData,
@@ -40,7 +41,9 @@ import {
 import { downloadSupplierBuyerStatisticsPdf } from "@/lib/supplier-buyer-statistics-pdf";
 import { collectPdfCharts } from "@/lib/pdf-report-charts";
 import ExpandableValue from "@/components/ExpandableValue";
+import LoyalClientBadge from "@/components/LoyalClientBadge";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { getMediaUrl } from "@/lib/media-url";
 
 ChartJS.register(
   CategoryScale,
@@ -83,8 +86,14 @@ const buyerName = (b: { firstName?: string; lastName?: string; email?: string })
 
 export default function SupplierBuyersStatsSection({
   profile,
+  initialBuyerId = null,
+  standalone = false,
 }: {
   profile: ClientData | null;
+  /** Open this buyer's detail panel on mount (e.g. from ?buyer=) */
+  initialBuyerId?: string | null;
+  /** Full-page style when opened from the stats header tab */
+  standalone?: boolean;
 }) {
   const [buyers, setBuyers] = useState<SupplierBuyerSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -92,7 +101,9 @@ export default function SupplierBuyersStatsSection({
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedBuyerId, setSelectedBuyerId] = useState<string | null>(null);
+  const [selectedBuyerId, setSelectedBuyerId] = useState<string | null>(
+    initialBuyerId || null
+  );
   const [detailPeriod, setDetailPeriod] = useState<StatsPeriod>("1y");
   const [detail, setDetail] = useState<SupplierBuyerStatistics | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -105,6 +116,10 @@ export default function SupplierBuyersStatsSection({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (initialBuyerId) setSelectedBuyerId(initialBuyerId);
+  }, [initialBuyerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -256,7 +271,11 @@ export default function SupplierBuyersStatsSection({
   };
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-lg overflow-hidden">
+    <section
+      className={`rounded-2xl border border-gray-200 bg-white shadow-lg overflow-hidden ${
+        standalone ? "min-h-[60vh]" : ""
+      }`}
+    >
       <div className="border-b border-gray-100 bg-gradient-to-r from-green-50 to-emerald-50 px-5 py-4 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3 min-w-0">
@@ -265,10 +284,11 @@ export default function SupplierBuyersStatsSection({
             </div>
             <div className="min-w-0">
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                Clients ayant acheté chez vous
+                Statistique par client
               </h2>
               <p className="text-sm text-gray-600 mt-0.5">
-                Recherchez un laboratoire, puis ouvrez ses statistiques détaillées (graphiques + PDF).
+                Recherchez un laboratoire ayant commandé chez vous, consultez son historique
+                (courbes + graphiques) et téléchargez le PDF.
               </p>
             </div>
           </div>
@@ -315,20 +335,41 @@ export default function SupplierBuyersStatsSection({
                 {buyers.map((buyer) => (
                   <tr key={buyer.id} className="hover:bg-green-50/40 transition-colors">
                     <td className="px-4 py-3 min-w-0 max-w-[240px]">
-                      <ExpandableValue
-                        value={buyerName(buyer)}
-                        title="Client"
-                        maxLength={22}
-                        className="w-full"
-                        valueClassName="font-semibold text-gray-900"
-                      />
-                      <ExpandableValue
-                        value={buyer.email}
-                        title="Email"
-                        maxLength={26}
-                        className="w-full"
-                        valueClassName="text-xs text-gray-500"
-                      />
+                      <div className="flex items-start gap-2.5">
+                        <span className="relative mt-0.5 h-9 w-9 shrink-0 overflow-hidden rounded-full bg-green-100 ring-1 ring-green-200">
+                          {buyer.profileImage ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={getMediaUrl(buyer.profileImage) || ""}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-full w-full items-center justify-center text-green-700">
+                              <User className="h-4 w-4" />
+                            </span>
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <ExpandableValue
+                              value={buyerName(buyer)}
+                              title="Client"
+                              maxLength={22}
+                              className="min-w-0"
+                              valueClassName="font-semibold text-gray-900"
+                            />
+                            {buyer.isLoyal ? <LoyalClientBadge compact /> : null}
+                          </div>
+                          <ExpandableValue
+                            value={buyer.email}
+                            title="Email"
+                            maxLength={26}
+                            className="w-full"
+                            valueClassName="text-xs text-gray-500"
+                          />
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-gray-800">{buyer.ordersCount}</td>
                     <td className="px-4 py-3 text-gray-800">{buyer.productsCount}</td>
@@ -378,14 +419,30 @@ export default function SupplierBuyersStatsSection({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="shrink-0 border-b border-gray-100 bg-gradient-to-r from-green-700 to-emerald-800 px-4 sm:px-6 py-4 flex items-start justify-between gap-3">
-              <div className="min-w-0 text-white">
-                <p className="text-xs uppercase tracking-wide text-green-100">Statistiques client</p>
-                <h3 className="text-lg sm:text-xl font-bold truncate">
-                  {detail ? buyerName(detail.buyer) : "Chargement…"}
-                </h3>
-                {detail?.buyer.email && (
-                  <p className="text-sm text-green-50/90 truncate">{detail.buyer.email}</p>
-                )}
+              <div className="flex min-w-0 items-start gap-3 text-white">
+                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white/20 ring-2 ring-white/30">
+                  {detail?.buyer.profileImage ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={getMediaUrl(detail.buyer.profileImage) || ""}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center">
+                      <User className="h-5 w-5 text-white" />
+                    </span>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs uppercase tracking-wide text-green-100">Statistiques client</p>
+                  <h3 className="text-lg sm:text-xl font-bold truncate">
+                    {detail ? buyerName(detail.buyer) : "Chargement…"}
+                  </h3>
+                  {detail?.buyer.email && (
+                    <p className="text-sm text-green-50/90 truncate">{detail.buyer.email}</p>
+                  )}
+                </div>
               </div>
               <button
                 type="button"

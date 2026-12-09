@@ -2,11 +2,11 @@
 
 /**
  * Sponsored banner under the header — 200px full-bleed slides.
- * Video sponsors are shown uncropped (framed on sm+) and can be opened
- * in a lightbox with sound and controls.
+ * Image and video sponsors share the same framed look; click opens a
+ * lightbox with all images (and video when present) + product CTA.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -41,23 +41,58 @@ function shuffleArray<T>(items: T[]): T[] {
   return copy;
 }
 
-type LightboxState = { src: string; href: string; product: SponsoredPublicProduct };
+function collectImageUrls(product: SponsoredPublicProduct): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw?: string | null) => {
+    if (!raw) return;
+    const url = getMediaUrl(raw);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    urls.push(url);
+  };
+  push(product.sponsorImage);
+  for (const image of product.images || []) push(image);
+  return urls;
+}
 
-function SponsorVideoLightbox({
-  src,
+type LightboxState = {
+  href: string | null;
+  product: SponsoredPublicProduct;
+  videoSrc: string | null;
+  images: string[];
+};
+
+function SponsorLightbox({
   href,
   product,
+  videoSrc,
+  images,
   onClose,
 }: LightboxState & { onClose: () => void }) {
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const isFiche = Boolean(product.isFiche || product.itemType === "fiche" || !href);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    videoSrc ? "loading" : "ready"
+  );
+  const [imageIndex, setImageIndex] = useState(0);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const subtitle = [product.supplier?.name, product.brand, product.category]
     .filter(Boolean)
     .join(" · ");
 
+  const hasImages = images.length > 0;
+  const currentImage = hasImages ? images[Math.min(imageIndex, images.length - 1)] : null;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (!hasImages || videoSrc) return;
+      if (e.key === "ArrowLeft") {
+        setImageIndex((i) => (i - 1 + images.length) % images.length);
+      }
+      if (e.key === "ArrowRight") {
+        setImageIndex((i) => (i + 1) % images.length);
+      }
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -67,13 +102,13 @@ function SponsorVideoLightbox({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [onClose]);
+  }, [onClose, hasImages, videoSrc, images.length]);
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Vidéo — ${product.name}`}
+      aria-label={`${videoSrc ? "Vidéo" : "Images"} — ${product.name}`}
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-md animate-fade-in"
       onClick={onClose}
     >
@@ -102,36 +137,112 @@ function SponsorVideoLightbox({
         </div>
 
         <div className="relative aspect-video max-h-[70vh] w-full bg-black">
-          {status !== "error" ? (
-            <video
-              src={src}
-              className="absolute inset-0 h-full w-full object-contain"
-              controls
-              autoPlay
-              playsInline
-              onCanPlay={() => setStatus("ready")}
-              onError={() => setStatus("error")}
-            />
-          ) : null}
-          {status === "loading" ? (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Loader2 className="h-10 w-10 animate-spin text-white/70" />
+          {videoSrc ? (
+            <>
+              {status !== "error" ? (
+                <video
+                  src={videoSrc}
+                  className="absolute inset-0 h-full w-full object-contain"
+                  controls
+                  autoPlay
+                  playsInline
+                  onCanPlay={() => setStatus("ready")}
+                  onError={() => setStatus("error")}
+                />
+              ) : null}
+              {status === "loading" ? (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Loader2 className="h-10 w-10 animate-spin text-white/70" />
+                </div>
+              ) : null}
+              {status === "error" ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white/80">
+                  <AlertCircle className="h-10 w-10 text-red-400" />
+                  <p className="text-sm font-medium">Impossible de lire cette vidéo.</p>
+                </div>
+              ) : null}
+            </>
+          ) : currentImage ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={currentImage}
+                alt={`${product.name} — image ${imageIndex + 1}`}
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+              {images.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImageIndex((i) => (i - 1 + images.length) % images.length)
+                    }
+                    className="absolute left-2 top-1/2 z-[2] -translate-y-1/2 rounded-full bg-black/55 p-2 text-white backdrop-blur-sm hover:bg-black/75"
+                    aria-label="Image précédente"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImageIndex((i) => (i + 1) % images.length)}
+                    className="absolute right-2 top-1/2 z-[2] -translate-y-1/2 rounded-full bg-black/55 p-2 text-white backdrop-blur-sm hover:bg-black/75"
+                    aria-label="Image suivante"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                  <div className="absolute bottom-3 left-1/2 z-[2] flex -translate-x-1/2 gap-1.5">
+                    {images.map((url, i) => (
+                      <button
+                        key={url}
+                        type="button"
+                        onClick={() => setImageIndex(i)}
+                        className={`h-1.5 rounded-full transition-all ${
+                          i === imageIndex ? "w-5 bg-white" : "w-1.5 bg-white/40 hover:bg-white/70"
+                        }`}
+                        aria-label={`Image ${i + 1}`}
+                        aria-current={i === imageIndex}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <ImageIcon className="h-10 w-10 text-neutral-500" />
             </div>
-          ) : null}
-          {status === "error" ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white/80">
-              <AlertCircle className="h-10 w-10 text-red-400" />
-              <p className="text-sm font-medium">Impossible de lire cette vidéo.</p>
-            </div>
-          ) : null}
+          )}
         </div>
 
+        {!videoSrc && images.length > 1 ? (
+          <div className="flex gap-2 overflow-x-auto border-t border-white/10 px-4 py-3 sm:px-5">
+            {images.map((url, i) => (
+              <button
+                key={url}
+                type="button"
+                onClick={() => setImageIndex(i)}
+                className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg ring-2 transition ${
+                  i === imageIndex ? "ring-white" : "ring-transparent opacity-70 hover:opacity-100"
+                }`}
+                aria-label={`Miniature ${i + 1}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt="" className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <CatalogPrice
-            amount={product.price}
-            className="text-lg font-bold text-white"
-            lockedClassName="text-sm font-medium text-white/70"
-          />
+          {isFiche ? (
+            <p className="text-sm font-medium text-white/80">Publicité image</p>
+          ) : (
+            <CatalogPrice
+              amount={product.price}
+              className="text-lg font-bold text-white"
+              lockedClassName="text-sm font-medium text-white/70"
+            />
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -140,13 +251,15 @@ function SponsorVideoLightbox({
             >
               Fermer
             </button>
-            <Link
-              href={href}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-900 transition-colors hover:bg-neutral-100 sm:flex-none"
-            >
-              Voir l&apos;annonce
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            {href ? (
+              <Link
+                href={href}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-neutral-900 transition-colors hover:bg-neutral-100 sm:flex-none"
+              >
+                Voir l&apos;annonce
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : null}
           </div>
         </div>
       </div>
@@ -154,6 +267,9 @@ function SponsorVideoLightbox({
     document.body
   );
 }
+
+const mediaFrameClass =
+  "absolute left-0 top-0 h-full w-full cursor-pointer object-cover sm:left-auto sm:right-12 sm:top-3 sm:h-[176px] sm:w-auto sm:aspect-video sm:rounded-xl sm:bg-black sm:object-contain sm:shadow-2xl sm:ring-1 sm:ring-white/15";
 
 export default function HomeSponsoredHero() {
   const [products, setProducts] = useState<SponsoredPublicProduct[]>([]);
@@ -220,22 +336,36 @@ export default function HomeSponsoredHero() {
 
   const closeLightbox = useCallback(() => setLightbox(null), []);
 
+  const product = products[index];
+  const currentVideoSrc = videoSrcFor(product);
+  const currentImages = useMemo(
+    () => (product ? collectImageUrls(product) : []),
+    [product]
+  );
+
+  const openLightbox = useCallback(
+    (p: SponsoredPublicProduct) => {
+      const href = catalogItemHref(p.itemType, p.id);
+      const videoSrc =
+        (p.sponsorVideo && !failedVideos.has(p.id) ? getMediaUrl(p.sponsorVideo) : null) ||
+        (p.video ? getMediaUrl(p.video) : null) ||
+        null;
+      const images = collectImageUrls(p);
+      if (!videoSrc && images.length === 0) return;
+      setLightbox({ href, product: p, videoSrc, images });
+    },
+    [failedVideos]
+  );
+
   // First paint: nothing. After API: show only if there are sponsors.
   if (!loaded || count === 0) return null;
-
-  const product = products[index];
   if (!product) return null;
-  const detail = [product.brand, product.category].filter(Boolean).join(" · ");
-  const productHref = catalogItemHref(product.itemType, product.id);
-  const currentVideoSrc = videoSrcFor(product);
-  /** Sponsor video first, otherwise the item's own video (image sponsors can still offer it). */
-  const modalVideoSrc =
-    currentVideoSrc || (product.video ? getMediaUrl(product.video) || null : null);
-  const openLightbox = () => {
-    if (modalVideoSrc) {
-      setLightbox({ src: modalVideoSrc, href: productHref, product });
-    }
-  };
+
+  const isFiche = Boolean(product.isFiche || product.itemType === "fiche");
+  const detail = isFiche
+    ? product.supplier?.name || ""
+    : [product.brand, product.category].filter(Boolean).join(" · ");
+  const canOpenLightbox = Boolean(currentVideoSrc || currentImages.length > 0);
 
   return (
     <section
@@ -259,44 +389,45 @@ export default function HomeSponsoredHero() {
               }`}
               aria-hidden={!active}
             >
-              {videoSrc ? (
-                <>
-                  {src ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={src}
-                      alt=""
-                      className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
-                    />
-                  ) : null}
-                  {active ? (
-                    <video
-                      ref={activeVideoRef}
-                      src={videoSrc}
-                      poster={src ?? undefined}
-                      className="absolute left-0 top-0 h-full w-full cursor-pointer object-cover sm:left-auto sm:right-12 sm:top-3 sm:h-[176px] sm:w-auto sm:aspect-video sm:rounded-xl sm:bg-black sm:object-contain sm:shadow-2xl sm:ring-1 sm:ring-white/15"
-                      autoPlay
-                      muted={muted}
-                      loop={count < 2}
-                      playsInline
-                      preload="metadata"
-                      onClick={openLightbox}
-                      onEnded={() => go(1)}
-                      onError={() =>
-                        setFailedVideos((prev) => new Set(prev).add(p.id))
-                      }
-                    />
-                  ) : null}
-                </>
-              ) : src ? (
+              {src ? (
+                // Blurred backdrop for both image and video framed slides
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={src}
                   alt=""
-                  className="absolute inset-0 h-full w-full object-cover object-center"
+                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl"
                 />
               ) : (
-                <div className="absolute inset-0 flex items-center justify-center bg-neutral-800">
+                <div className="absolute inset-0 bg-neutral-800" />
+              )}
+
+              {videoSrc ? (
+                active ? (
+                  <video
+                    ref={activeVideoRef}
+                    src={videoSrc}
+                    poster={src ?? undefined}
+                    className={mediaFrameClass}
+                    autoPlay
+                    muted={muted}
+                    loop={count < 2}
+                    playsInline
+                    preload="metadata"
+                    onClick={() => openLightbox(p)}
+                    onEnded={() => go(1)}
+                    onError={() => setFailedVideos((prev) => new Set(prev).add(p.id))}
+                  />
+                ) : null
+              ) : src ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={src}
+                  alt={p.name}
+                  className={mediaFrameClass}
+                  onClick={() => openLightbox(p)}
+                />
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center">
                   <ImageIcon className="h-8 w-8 text-neutral-500" />
                 </div>
               )}
@@ -305,20 +436,12 @@ export default function HomeSponsoredHero() {
         })}
 
         <div
-          className={`pointer-events-none absolute inset-0 z-[2] bg-gradient-to-r ${
-            currentIsVideo
-              ? "from-black/80 via-black/30 to-transparent sm:via-black/40 sm:to-transparent"
-              : "from-black/85 via-black/50 to-transparent"
-          }`}
+          className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-r from-black/80 via-black/30 to-transparent sm:via-black/40 sm:to-transparent"
           aria-hidden
         />
 
         <div className="relative z-[3] flex h-full items-center max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pointer-events-none">
-          <div
-            className={`min-w-0 flex-1 pr-10 pointer-events-auto ${
-              currentIsVideo ? "sm:pr-[360px]" : "sm:pr-16"
-            }`}
-          >
+          <div className="min-w-0 flex-1 pr-10 pointer-events-auto sm:pr-[360px]">
             <div className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm border border-white/20 mb-1">
               <Sparkles className="h-3 w-3 text-amber-300" />
               Publicité
@@ -330,48 +453,49 @@ export default function HomeSponsoredHero() {
               <p className="mt-0.5 text-[11px] sm:text-xs text-white/70 line-clamp-1">{detail}</p>
             ) : null}
             <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:gap-3">
-              <CatalogPrice
-                amount={product.price}
-                className="text-sm sm:text-base font-bold text-white"
-                lockedClassName="text-[11px] font-medium text-white/80"
-                linkToLogin={false}
-              />
-              <Link
-                href={productHref}
-                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-neutral-900 hover:bg-neutral-100 transition-colors"
-              >
-                Voir
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-              {modalVideoSrc ? (
+              {!isFiche ? (
+                <CatalogPrice
+                  amount={product.price}
+                  className="text-sm sm:text-base font-bold text-white"
+                  lockedClassName="text-[11px] font-medium text-white/80"
+                  linkToLogin={false}
+                />
+              ) : null}
+              {canOpenLightbox ? (
                 <button
                   type="button"
-                  onClick={openLightbox}
+                  onClick={() => openLightbox(product)}
                   className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2 py-1 sm:px-3 text-[11px] sm:text-xs font-semibold text-white shadow-lg shadow-rose-900/30 active:bg-rose-700 sm:hover:bg-rose-700 transition-colors"
                 >
-                  <PlayCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  Vidéo
+                  {currentVideoSrc ? (
+                    <PlayCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  )}
+                  {currentVideoSrc ? "Vidéo" : "Images"}
                 </button>
               ) : null}
             </div>
           </div>
         </div>
 
-        {currentVideoSrc ? (
+        {canOpenLightbox ? (
           <div className="absolute bottom-4 right-10 sm:bottom-5 sm:right-14 z-[4] flex gap-1.5">
+            {currentVideoSrc ? (
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                className="rounded-full bg-black/55 p-1.5 text-white backdrop-blur-sm hover:bg-black/75"
+                aria-label={muted ? "Activer le son" : "Couper le son"}
+              >
+                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={() => setMuted((m) => !m)}
+              onClick={() => openLightbox(product)}
               className="rounded-full bg-black/55 p-1.5 text-white backdrop-blur-sm hover:bg-black/75"
-              aria-label={muted ? "Activer le son" : "Couper le son"}
-            >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={openLightbox}
-              className="rounded-full bg-black/55 p-1.5 text-white backdrop-blur-sm hover:bg-black/75"
-              aria-label="Agrandir la vidéo"
+              aria-label={currentVideoSrc ? "Agrandir la vidéo" : "Voir les images"}
             >
               <Maximize2 className="h-4 w-4" />
             </button>
@@ -415,7 +539,7 @@ export default function HomeSponsoredHero() {
         )}
       </div>
 
-      {lightbox ? <SponsorVideoLightbox {...lightbox} onClose={closeLightbox} /> : null}
+      {lightbox ? <SponsorLightbox {...lightbox} onClose={closeLightbox} /> : null}
     </section>
   );
 }

@@ -22,6 +22,8 @@ import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import { useCart } from "@/contexts/CartContext";
 import LoginAlert from "@/components/LoginAlert";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 
 export default function CatalogItemDetailsModal({
   item,
@@ -206,7 +208,11 @@ export default function CatalogItemDetailsModal({
                     </div>
                     <div className="flex items-center gap-2">
                       <Package className="w-4 h-4 text-gray-400" />
-                      <span>Stock : {item.quantity ?? "—"}</span>
+                      <StockAvailabilityBadge
+                        available={(item.quantity ?? 0) > 0}
+                        variant="button"
+                        className="px-3 py-1 text-[11px]"
+                      />
                     </div>
                   </div>
                 ) : null}
@@ -232,15 +238,32 @@ export default function CatalogItemDetailsModal({
                 ) : null}
 
                 {canSeePrice && kind === "machine" ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleReserve()}
-                    disabled={item.quantity === 0}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 text-white text-sm font-semibold hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50"
-                  >
-                    <ShoppingCart className="w-4 h-4" />
-                    {item.quantity === 0 ? "Rupture de stock" : "Réserver"}
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleReserve()}
+                      disabled={item.quantity === 0}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 text-white text-sm font-semibold hover:from-blue-700 hover:to-cyan-700 disabled:opacity-50"
+                    >
+                      <ShoppingCart className="w-4 h-4" />
+                      {item.quantity === 0 ? "Rupture de stock" : "Réserver"}
+                    </button>
+                    {item.supplier?.id ? (
+                      <AskMachinePriceButton
+                        supplierId={item.supplier.id}
+                        machineId={item.id}
+                        machine={{
+                          name: item.name,
+                          brand: item.brand,
+                          category: item.category,
+                          sousCategory: item.sousCategory,
+                          deliveryTime: item.deliveryTime,
+                        }}
+                        onNeedLogin={() => setLoginAlertOpen(true)}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-violet-600 bg-white px-4 py-2.5 text-sm font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                      />
+                    ) : null}
+                  </div>
                 ) : null}
 
                 <Link

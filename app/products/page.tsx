@@ -36,8 +36,12 @@ import { revealCatalogFilters } from "@/lib/catalog-filters";
 import { inStockFirst } from "@/lib/stock-order";
 import FamilleFilterInput from "@/components/FamilleFilterInput";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import BackButton from "@/components/BackButton";
+import PreReserveButton from "@/components/PreReserveButton";
+import { resolveOrderMaxQuantity } from "@/lib/order-quantity";
 
 const PAGE_SIZE = 48;
 
@@ -876,13 +880,13 @@ export default function ProductsPage() {
                           </span>
                         </div>
                       )}
-                      {product.quantity === 0 && (
-                        <div className={`absolute ${isSameWilaya ? "bottom-12" : "bottom-3"} left-3`}>
-                          <span className="px-3 py-1 bg-red-500 text-white rounded-full text-xs font-semibold">
-                            Rupture de stock
-                          </span>
-                        </div>
-                      )}
+                      <div className={`absolute ${isSameWilaya ? "bottom-12" : "bottom-3"} left-3`}>
+                        <StockAvailabilityBadge
+                          available={product.quantity > 0}
+                          variant="button"
+                          className="px-3 py-1 text-[11px] shadow-sm"
+                        />
+                      </div>
                     </div>
                   </Link>
 
@@ -903,6 +907,9 @@ export default function ProductsPage() {
                       >
                         <Building2 className="w-4 h-4 shrink-0 group-hover:text-blue-600" />
                         <span className="truncate group-hover:underline">{product.supplier.name}</span>
+                        {product.supplier.usesFacturation ? (
+                          <FacturationBadge compact />
+                        ) : null}
                       </Link>
                     )}
 
@@ -936,26 +943,50 @@ export default function ProductsPage() {
 
                     {/* Actions */}
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          if (isAuthenticated && userRole === "client") {
-                            addToCart({
-                              id: product.id,
-                              name: product.name,
-                              price: product.price,
-                              supplierId: product.supplier?.id || "",
-                            });
-                            setCartOpen(true);
-                          } else {
-                            setLoginAlertOpen(true);
-                          }
-                        }}
-                        disabled={product.quantity === 0}
-                        className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 transition-all sm:hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
-                      >
-                        <ShoppingCart className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{product.quantity === 0 ? "Rupture" : "Ajouter"}</span>
-                      </button>
+                      {product.quantity === 0 ? (
+                        isAuthenticated &&
+                        userRole === "client" &&
+                        product.supplier?.id ? (
+                          <PreReserveButton
+                            productId={product.id}
+                            name={product.name}
+                            price={product.price}
+                            image={product.images?.[0]}
+                            supplierId={product.supplier.id}
+                            supplierName={product.supplier.name}
+                            className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 rounded-xl font-semibold bg-amber-600 text-white hover:bg-amber-700 flex items-center justify-center gap-2 text-sm"
+                            label="Pré-réserver"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setLoginAlertOpen(true)}
+                            className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 rounded-xl font-semibold bg-amber-600 text-white hover:bg-amber-700 flex items-center justify-center gap-2 text-sm"
+                          >
+                            Pré-réserver
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          onClick={() => {
+                            if (isAuthenticated && userRole === "client") {
+                              addToCart({
+                                id: product.id,
+                                name: product.name,
+                                price: product.price,
+                                supplierId: product.supplier?.id || "",
+                              });
+                              setCartOpen(true);
+                            } else {
+                              setLoginAlertOpen(true);
+                            }
+                          }}
+                          className="flex-1 min-w-0 px-3 sm:px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-cyan-700 transition-all sm:hover:scale-105 shadow-lg flex items-center justify-center gap-2 text-sm"
+                        >
+                          <ShoppingCart className="w-4 h-4 shrink-0" />
+                          <span className="truncate">Ajouter</span>
+                        </button>
+                      )}
                       <Link
                         href={`/products/${product.id}`}
                         className="shrink-0 px-3 sm:px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-all flex items-center justify-center text-sm"

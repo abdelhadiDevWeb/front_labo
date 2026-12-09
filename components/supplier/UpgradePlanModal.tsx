@@ -94,9 +94,11 @@ export default function UpgradePlanModal({ open, onClose, quota, onSubmitted }: 
               <TrendingUp className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-gray-900">Mettre à niveau votre plan</h2>
+              <h2 className="text-xl font-bold text-gray-900">Changer d&apos;abonnement</h2>
               <p className="text-sm text-gray-500">
-                Abonnement actuel : « {quota.subscriptionType} » — {quota.used} / {quota.max ?? "∞"} annonces
+                {quota.subscriptionType
+                  ? `Abonnement actuel : « ${quota.subscriptionType} » — ${quota.used} / ${quota.max ?? "∞"} annonces`
+                  : "Choisissez un nouvel abonnement parmi les plans disponibles"}
               </p>
             </div>
           </div>
@@ -147,20 +149,26 @@ export default function UpgradePlanModal({ open, onClose, quota, onSubmitted }: 
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {plans.map((plan) => {
-                  const isCurrent = plan.name === quota.subscriptionType;
+                  const isCurrent =
+                    Boolean(quota.subscriptionType) &&
+                    plan.name.trim().toLowerCase() ===
+                      String(quota.subscriptionType).trim().toLowerCase();
                   const after = listingsAfterUpgrade(plan, quota);
                   return (
                     <div
                       key={plan.id}
-                      className={`bg-white rounded-2xl border shadow-sm hover:shadow-lg transition-all p-6 flex flex-col ${
-                        isCurrent ? "border-green-400 ring-2 ring-green-100" : "border-gray-200 hover:border-green-300"
+                      aria-disabled={isCurrent}
+                      className={`bg-white rounded-2xl border shadow-sm transition-all p-6 flex flex-col ${
+                        isCurrent
+                          ? "border-gray-200 opacity-40 grayscale-[35%] pointer-events-none select-none"
+                          : "border-gray-200 hover:border-green-300 hover:shadow-lg"
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-3">
                         <Sparkles className="w-5 h-5 text-green-600" />
                         <h3 className="text-xl font-bold text-gray-900">{plan.name}</h3>
                         {isCurrent && (
-                          <span className="ml-auto text-[11px] font-bold uppercase tracking-wide bg-green-100 text-green-700 px-2 py-0.5 rounded-md">
+                          <span className="ml-auto text-[11px] font-bold uppercase tracking-wide bg-gray-200 text-gray-600 px-2 py-0.5 rounded-md">
                             Plan actuel
                           </span>
                         )}
@@ -176,25 +184,38 @@ export default function UpgradePlanModal({ open, onClose, quota, onSubmitted }: 
                         <PlanMaxProductsInfo plan={plan} role="supplier" />
                         <PlanSponsorInfo plan={plan} />
                       </div>
-                      <div className="mb-4 rounded-xl bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
-                        {after === null
-                          ? "Après validation : annonces illimitées"
-                          : `Après validation : vous pourrez ajouter ${after} annonce(s)`}
-                      </div>
+                      {!isCurrent && (
+                        <div className="mb-4 rounded-xl bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
+                          {after === null
+                            ? "Après validation : annonces illimitées"
+                            : `Après validation : vous pourrez ajouter ${after} annonce(s)`}
+                        </div>
+                      )}
                       <div className="mt-auto">
                         <p className="text-3xl font-bold text-green-600 mb-4">
-                          {plan.price.toLocaleString("fr-DZ")} <span className="text-lg font-medium">DZD</span>
+                          {plan.price.toLocaleString("fr-DZ")}{" "}
+                          <span className="text-lg font-medium">DZD</span>
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedPlan(plan);
-                            setError(null);
-                          }}
-                          className="w-full py-3 px-4 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all"
-                        >
-                          Choisir ce plan
-                        </button>
+                        {isCurrent ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-3 px-4 rounded-xl font-semibold bg-gray-200 text-gray-500 cursor-not-allowed"
+                          >
+                            Plan actuel
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPlan(plan);
+                              setError(null);
+                            }}
+                            className="w-full py-3 px-4 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all"
+                          >
+                            Choisir ce plan
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

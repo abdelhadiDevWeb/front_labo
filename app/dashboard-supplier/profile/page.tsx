@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
   User,
@@ -18,6 +18,9 @@ import {
   Upload,
   X,
   CreditCard,
+  FileText,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { getProfile, ClientData, apiFetch, checkAuthSession } from "@/lib/api";
 import { validateStrongPassword } from "@/lib/password-validation";
@@ -26,6 +29,8 @@ import { getMediaUrl } from "@/lib/media-url";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import SupplierWilayaSelector from "@/components/SupplierWilayaSelector";
 import SupplierDeliveryEditor from "@/components/SupplierDeliveryEditor";
+import SupplierSouAdminsSection from "@/components/supplier/SupplierSouAdminsSection";
+import { isFullSupplierRole } from "@/lib/user-roles";
 
 interface ProfileFormData {
   firstName: string;
@@ -39,7 +44,10 @@ interface ProfileFormData {
   coversAllWilayas: boolean;
   wilayas: string[];
   deliveryNoteAll: string;
+  usesFacturation: boolean;
 }
+
+type ProfileSectionId = "photo" | "infos" | "sou-admins" | "password";
 
 interface PasswordFormData {
   currentPassword: string;
@@ -59,6 +67,7 @@ export default function SupplierProfilePage() {
   const [showPassword, setShowPassword] = useState(false);
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [activeSection, setActiveSection] = useState<ProfileSectionId>("photo");
 
   const [profileForm, setProfileForm] = useState<ProfileFormData>({
     firstName: "",
@@ -72,6 +81,7 @@ export default function SupplierProfilePage() {
     coversAllWilayas: false,
     wilayas: [],
     deliveryNoteAll: "",
+    usesFacturation: false,
   });
   
 
@@ -106,6 +116,7 @@ export default function SupplierProfilePage() {
             coversAllWilayas: !!result.data.coversAllWilayas,
             wilayas: result.data.wilayas || [],
             deliveryNoteAll: result.data.deliveryNoteAll || "",
+            usesFacturation: !!result.data.usesFacturation,
           });
         }
 
@@ -402,6 +413,26 @@ export default function SupplierProfilePage() {
     }
   };
 
+  const showSouAdmins = isFullSupplierRole(userData?.role);
+
+  const profileSections = useMemo(() => {
+    const sections: { id: ProfileSectionId; label: string; icon: LucideIcon }[] = [
+      { id: "photo", label: "Photo", icon: Camera },
+      { id: "infos", label: "Informations", icon: User },
+    ];
+    if (showSouAdmins) {
+      sections.push({ id: "sou-admins", label: "Sous-admins", icon: Users });
+    }
+    sections.push({ id: "password", label: "Mot de passe", icon: Lock });
+    return sections;
+  }, [showSouAdmins]);
+
+  useEffect(() => {
+    if (activeSection === "sou-admins" && !showSouAdmins) {
+      setActiveSection("photo");
+    }
+  }, [activeSection, showSouAdmins]);
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -419,6 +450,30 @@ export default function SupplierProfilePage() {
         <h2 className="text-3xl font-bold text-gray-900">Mon Profil</h2>
         <p className="text-gray-600 mt-1">Gérez vos informations personnelles</p>
       </div>
+
+      {/* Section tabs — only the chosen section is shown below */}
+      <nav aria-label="Sections du profil" className="-mx-1 px-1">
+        <div className="flex flex-wrap gap-2">
+          {profileSections.map(({ id, label, icon: Icon }) => {
+            const isActive = activeSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveSection(id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all border ${
+                  isActive
+                    ? "bg-gradient-to-r from-green-700 to-emerald-800 text-white border-transparent shadow-md"
+                    : "bg-white text-gray-700 border-gray-200 hover:border-green-300 hover:text-green-800"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Messages */}
       {success && (
@@ -446,6 +501,7 @@ export default function SupplierProfilePage() {
       )}
 
       {/* Profile Image Section */}
+      {activeSection === "photo" ? (
       <div className="bg-white rounded-2xl shadow-xl border border-gray-200 overflow-hidden">
         <div className="bg-gradient-to-r from-green-700 to-emerald-800 p-8 text-white">
           <div className="flex flex-col sm:flex-row items-center gap-6">
@@ -511,8 +567,10 @@ export default function SupplierProfilePage() {
           </div>
         </div>
       </div>
+      ) : null}
 
       {/* Profile Information Form */}
+      {activeSection === "infos" ? (
       <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-6 sm:p-8">
         <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
           <User className="w-6 h-6 text-green-600" />
@@ -615,6 +673,54 @@ export default function SupplierProfilePage() {
               <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-3">
                 Délais & infos de livraison
               </label>
+              <div
+                className={`rounded-2xl border-2 p-4 sm:p-5 transition-colors ${
+                  profileForm.usesFacturation
+                    ? "border-violet-300 bg-violet-50"
+                    : "border-gray-200 bg-white"
+                }`}
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-1">
+                      <FileText className="w-4 h-4 text-violet-700" />
+                      Facturation
+                    </label>
+                    <p className="text-sm text-gray-600">
+                      Activez cette option pour indiquer aux laboratoires que vous proposez la
+                      facturation. Elle s&apos;affiche sur votre page publique et sur chacun de
+                      vos produits / machines.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={profileForm.usesFacturation}
+                    onClick={() =>
+                      setProfileForm((prev) => ({
+                        ...prev,
+                        usesFacturation: !prev.usesFacturation,
+                      }))
+                    }
+                    className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                      profileForm.usesFacturation ? "bg-violet-600" : "bg-gray-300"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition ${
+                        profileForm.usesFacturation ? "translate-x-7" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+                {profileForm.usesFacturation ? (
+                  <p className="mt-3 text-xs font-semibold text-violet-800">
+                    Visible pour les laboratoires : « Propose la facturation »
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <div className="md:col-span-2">
               <p className="text-sm text-gray-500 mb-4">
                 Cliquez sur « Ajouter une note », choisissez une wilaya puis écrivez la note.
                 Vos notes s&apos;affichent sur la page de chacun de vos produits, machines et
@@ -738,8 +844,16 @@ export default function SupplierProfilePage() {
           </div>
         </form>
       </div>
+      ) : null}
+
+      {activeSection === "sou-admins" && showSouAdmins ? (
+        <div>
+          <SupplierSouAdminsSection />
+        </div>
+      ) : null}
 
       {/* Password Update Form */}
+      {activeSection === "password" ? (
       <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-6 sm:p-8">
         <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
           <Lock className="w-6 h-6 text-green-600" />
@@ -820,6 +934,7 @@ export default function SupplierProfilePage() {
           </div>
         </form>
       </div>
+      ) : null}
     </div>
   );
 }

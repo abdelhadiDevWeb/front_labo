@@ -4,12 +4,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Menu, ShoppingBag, ShoppingCart } from "lucide-react";
+import { Menu, ShoppingCart } from "lucide-react";
 import CartPanel from "@/components/CartPanel";
 import UserDropdown from "@/components/UserDropdown";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
 import {
   HomeDesktopNavMenus,
+  LabReservesHoverMenu,
   MobileNavDrawer,
 } from "@/components/HomeNavMenus";
 import { getSessionRole } from "@/lib/api";
@@ -138,14 +139,7 @@ export function PublicSiteShell({ children }: PublicSiteShellProps) {
                     Statistiques
                     <span className={navUnderline} />
                   </Link>
-                  <Link
-                    href="/orders"
-                    className={`${navLinkClass} flex items-center gap-2`}
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Mes Réserves</span>
-                    <span className={navUnderline} />
-                  </Link>
+                  <LabReservesHoverMenu />
                 </>
               )}
             </div>

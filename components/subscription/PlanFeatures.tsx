@@ -1,5 +1,6 @@
-import { Calendar, Megaphone, Package } from "lucide-react";
+import { Calendar, Megaphone, Package, Radio, Video } from "lucide-react";
 import type { SubscriptionType } from "@/lib/api";
+import { isFullSupplierRole, isLiveSupplierRole } from "@/lib/user-roles";
 
 export const formatPlanDuration = (days: number) => {
   if (days >= 30 && days % 30 === 0) {
@@ -17,16 +18,49 @@ const formatSponsorHours = (hours: number) => {
   return `${hours} heure${hours > 1 ? "s" : ""}`;
 };
 
-type PlanLike = Pick<SubscriptionType, "max_products" | "sponsorsPerMonth" | "sponsorDurationHours">;
+type PlanLike = Pick<
+  SubscriptionType,
+  | "max_products"
+  | "sponsorsPerMonth"
+  | "sponsorDurationHours"
+  | "max_lives"
+  | "liveDurationMinutes"
+>;
 
 export function PlanMaxProductsInfo({
   plan,
   role,
 }: {
   plan: PlanLike;
-  role: "supplier" | "client";
+  role: "supplier" | "client" | "supplier_Onlylive";
 }) {
-  if (role !== "supplier" || plan.max_products == null) return null;
+  if (isLiveSupplierRole(role)) {
+    const lives = plan.max_lives;
+    const minutes = plan.liveDurationMinutes;
+    if (lives == null && minutes == null) return null;
+    return (
+      <div className="space-y-2">
+        {lives != null ? (
+          <div className="flex items-start gap-2 text-gray-700 text-sm">
+            <Radio className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>
+              {lives === 0
+                ? "Aucun live inclus"
+                : `Jusqu'à ${lives} live${lives > 1 ? "s" : ""} inclus`}
+            </span>
+          </div>
+        ) : null}
+        {minutes != null ? (
+          <div className="flex items-start gap-2 text-gray-700 text-sm">
+            <Video className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>Durée max par live&nbsp;: {minutes} min</span>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (!isFullSupplierRole(role) || plan.max_products == null) return null;
   const max = plan.max_products;
   return (
     <div className="flex items-start gap-2 text-gray-700 text-sm">

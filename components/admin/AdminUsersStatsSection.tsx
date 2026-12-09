@@ -19,8 +19,10 @@ import { Bar, Doughnut, Line } from "react-chartjs-2";
 import {
   BarChart3,
   Building2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   DollarSign,
   Eye,
   Loader2,
@@ -41,6 +43,7 @@ import {
 } from "@/lib/api";
 import ExpandableValue from "@/components/ExpandableValue";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { getMediaUrl } from "@/lib/media-url";
 
 ChartJS.register(
   CategoryScale,
@@ -89,7 +92,11 @@ const displayName = (u: {
 
 type RoleFilter = "all" | "client" | "supplier";
 
+const isSupplierRole = (role?: string) =>
+  role === "supplier" || role === "supplier_Onlylive";
+
 export default function AdminUsersStatsSection() {
+  const [opened, setOpened] = useState(false);
   const [users, setUsers] = useState<AdminStatsUserSummary[]>([]);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [search, setSearch] = useState("");
@@ -101,7 +108,7 @@ export default function AdminUsersStatsSection() {
     client: 0,
     supplier: 0,
   });
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -120,6 +127,7 @@ export default function AdminUsersStatsSection() {
   }, [roleFilter, debouncedSearch]);
 
   useEffect(() => {
+    if (!opened) return;
     let cancelled = false;
     const load = async () => {
       setIsLoading(true);
@@ -135,9 +143,10 @@ export default function AdminUsersStatsSection() {
         setUsers(result.data.users);
         setTotalPages(result.data.pagination.totalPages);
         setTotalCount(result.data.pagination.totalCount);
+        const counts = result.data.filters.roleCounts;
         setRoleCounts({
-          client: result.data.filters.roleCounts.client || 0,
-          supplier: result.data.filters.roleCounts.supplier || 0,
+          client: counts.client || 0,
+          supplier: (counts.supplier || 0) + (counts.supplier_Onlylive || 0),
         });
       } else {
         setUsers([]);
@@ -149,7 +158,7 @@ export default function AdminUsersStatsSection() {
     return () => {
       cancelled = true;
     };
-  }, [roleFilter, debouncedSearch, page]);
+  }, [opened, roleFilter, debouncedSearch, page]);
 
   useEffect(() => {
     if (!selectedUserId) {
@@ -190,7 +199,7 @@ export default function AdminUsersStatsSection() {
     };
   }, [selectedUserId]);
 
-  const isSupplierDetail = detail?.user.role === "supplier";
+  const isSupplierDetail = isSupplierRole(detail?.user.role);
   const monthKeys = useMemo(
     () => Object.keys(detail?.monthlyAmount || {}).sort(),
     [detail]
@@ -280,185 +289,238 @@ export default function AdminUsersStatsSection() {
     };
   }, [detail]);
 
+  const totalUsersKnown = roleCounts.client + roleCounts.supplier;
+
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-lg overflow-hidden">
-      <div className="border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50 px-5 py-4 sm:px-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpened((v) => !v)}
+        aria-expanded={opened}
+        className="w-full text-left border-b border-slate-100 bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-4 sm:px-6 hover:brightness-105 transition-[filter]"
+      >
+        <div className="flex items-center justify-between gap-4">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md">
+            <div className="w-11 h-11 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0 ring-1 ring-white/25">
               <Users className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                Statistiques par utilisateur
+            <div className="min-w-0 text-white">
+              <h2 className="text-lg sm:text-xl font-bold">
+                Clients &amp; fournisseurs
               </h2>
-              <p className="text-sm text-gray-600 mt-0.5">
-                Laboratoires et fournisseurs — ouvrez les graphiques détaillés de chacun.
+              <p className="text-sm text-blue-50/90 mt-0.5">
+                {opened
+                  ? "Cliquez un utilisateur pour ouvrir ses graphiques (ligne + barres)."
+                  : "Cliquez ici pour afficher tous les laboratoires et fournisseurs."}
               </p>
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-            <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1">
-              {(
-                [
-                  { id: "all", label: `Tous (${roleCounts.client + roleCounts.supplier})` },
-                  { id: "client", label: `Labos (${roleCounts.client})` },
-                  { id: "supplier", label: `Fournisseurs (${roleCounts.supplier})` },
-                ] as Array<{ id: RoleFilter; label: string }>
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setRoleFilter(tab.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    roleFilter === tab.id
-                      ? "bg-blue-600 text-white"
-                      : "text-gray-600 hover:bg-gray-50"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Rechercher nom, email…"
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 bg-white text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6">
-        {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-          </div>
-        ) : error ? (
-          <p className="text-sm text-red-600 text-center py-8">{error}</p>
-        ) : users.length === 0 ? (
-          <p className="text-sm text-gray-500 text-center py-8">
-            {debouncedSearch
-              ? "Aucun utilisateur ne correspond à cette recherche."
-              : "Aucun utilisateur trouvé."}
-          </p>
-        ) : (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-gray-100">
-              <table className="min-w-full text-sm">
-                <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Utilisateur</th>
-                    <th className="px-4 py-3 font-semibold">Rôle</th>
-                    <th className="px-4 py-3 font-semibold">Commandes</th>
-                    <th className="px-4 py-3 font-semibold">Montant</th>
-                    <th className="px-4 py-3 font-semibold">Dernière</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {users.map((user) => (
-                    <tr key={user.id} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="px-4 py-3 min-w-0 max-w-[260px]">
-                      <ExpandableValue
-                        value={displayName(user)}
-                        title="Nom"
-                        maxLength={24}
-                        className="w-full"
-                        valueClassName="font-semibold text-gray-900"
-                      />
-                      <ExpandableValue
-                        value={user.email}
-                        title="Email"
-                        maxLength={28}
-                        className="w-full"
-                        valueClassName="text-xs text-gray-500"
-                      />
-                    </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                            user.role === "supplier"
-                              ? "bg-indigo-50 text-indigo-700"
-                              : "bg-blue-50 text-blue-700"
-                          }`}
-                        >
-                          {user.role === "supplier" ? (
-                            <Store className="w-3 h-3" />
-                          ) : (
-                            <Building2 className="w-3 h-3" />
-                          )}
-                          {user.role === "supplier" ? "Fournisseur" : "Laboratoire"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-gray-800">{user.ordersCount}</td>
-                      <td className="px-4 py-3">
-                        <ExpandableValue
-                          value={`${user.totalAmount.toLocaleString("fr-FR", {
-                            minimumFractionDigits: 0,
-                            maximumFractionDigits: 2,
-                          })} DA`}
-                          title="Montant"
-                          maxLength={14}
-                          valueClassName="font-semibold text-blue-700"
-                        />
-                      </td>
-                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
-                        {user.lastOrderAt
-                          ? new Date(user.lastOrderAt).toLocaleDateString("fr-FR")
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedUserId(user.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Statistiques
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <p className="text-xs text-gray-500">
-                  {totalCount} utilisateur{totalCount > 1 ? "s" : ""} — page {page}/{totalPages}
+              {opened && totalUsersKnown > 0 ? (
+                <p className="mt-1 text-xs text-blue-100/90">
+                  {roleCounts.client} labo{roleCounts.client > 1 ? "s" : ""} ·{" "}
+                  {roleCounts.supplier} fournisseur{roleCounts.supplier > 1 ? "s" : ""}
                 </p>
-                <div className="flex items-center gap-2">
+              ) : null}
+            </div>
+          </div>
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/15 text-white shrink-0">
+            {opened ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+          </span>
+        </div>
+      </button>
+
+      {opened ? (
+        <>
+          <div className="border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50 px-5 py-4 sm:px-6">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1">
+                {(
+                  [
+                    {
+                      id: "all",
+                      label: `Tous (${totalUsersKnown || totalCount || "…"})`,
+                    },
+                    { id: "client", label: `Labos (${roleCounts.client || "…"})` },
+                    {
+                      id: "supplier",
+                      label: `Fournisseurs (${roleCounts.supplier || "…"})`,
+                    },
+                  ] as Array<{ id: RoleFilter; label: string }>
+                ).map((tab) => (
                   <button
+                    key={tab.id}
                     type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 disabled:opacity-40 hover:bg-gray-50"
-                    aria-label="Page précédente"
+                    onClick={() => setRoleFilter(tab.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      roleFilter === tab.id
+                        ? "bg-blue-600 text-white"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    {tab.label}
                   </button>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 disabled:opacity-40 hover:bg-gray-50"
-                    aria-label="Page suivante"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
+                ))}
               </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Rechercher nom, email…"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 bg-white text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-6">
+            {isLoading ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+              </div>
+            ) : error ? (
+              <p className="text-sm text-red-600 text-center py-8">{error}</p>
+            ) : users.length === 0 ? (
+              <p className="text-sm text-gray-500 text-center py-8">
+                {debouncedSearch
+                  ? "Aucun utilisateur ne correspond à cette recherche."
+                  : "Aucun utilisateur trouvé."}
+              </p>
+            ) : (
+              <>
+                <div className="overflow-x-auto rounded-xl border border-gray-100">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Utilisateur</th>
+                        <th className="px-4 py-3 font-semibold">Rôle</th>
+                        <th className="px-4 py-3 font-semibold">Commandes</th>
+                        <th className="px-4 py-3 font-semibold">Montant</th>
+                        <th className="px-4 py-3 font-semibold">Dernière</th>
+                        <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {users.map((user) => {
+                        const supplier = isSupplierRole(user.role);
+                        return (
+                          <tr
+                            key={user.id}
+                            className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                            onClick={() => setSelectedUserId(user.id)}
+                          >
+                            <td className="px-4 py-3 min-w-0 max-w-[260px]">
+                              <div className="flex items-start gap-2.5">
+                                <span className="relative mt-0.5 h-9 w-9 shrink-0 overflow-hidden rounded-full bg-blue-100 ring-1 ring-blue-200">
+                                  {user.profileImage ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={getMediaUrl(user.profileImage) || ""}
+                                      alt=""
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <span className="flex h-full w-full items-center justify-center text-xs font-bold text-blue-700">
+                                      {(user.firstName || "?").charAt(0)}
+                                    </span>
+                                  )}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <ExpandableValue
+                                    value={displayName(user)}
+                                    title="Nom"
+                                    maxLength={24}
+                                    className="w-full"
+                                    valueClassName="font-semibold text-gray-900"
+                                  />
+                                  <ExpandableValue
+                                    value={user.email}
+                                    title="Email"
+                                    maxLength={28}
+                                    className="w-full"
+                                    valueClassName="text-xs text-gray-500"
+                                  />
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                  supplier
+                                    ? "bg-indigo-50 text-indigo-700"
+                                    : "bg-blue-50 text-blue-700"
+                                }`}
+                              >
+                                {supplier ? (
+                                  <Store className="w-3 h-3" />
+                                ) : (
+                                  <Building2 className="w-3 h-3" />
+                                )}
+                                {supplier ? "Fournisseur" : "Laboratoire"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-gray-800">{user.ordersCount}</td>
+                            <td className="px-4 py-3">
+                              <ExpandableValue
+                                value={`${user.totalAmount.toLocaleString("fr-FR", {
+                                  minimumFractionDigits: 0,
+                                  maximumFractionDigits: 2,
+                                })} DA`}
+                                title="Montant"
+                                maxLength={14}
+                                valueClassName="font-semibold text-blue-700"
+                              />
+                            </td>
+                            <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
+                              {user.lastOrderAt
+                                ? new Date(user.lastOrderAt).toLocaleDateString("fr-FR")
+                                : "—"}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">
+                                <Eye className="w-3.5 h-3.5" />
+                                Statistiques
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {totalPages > 1 && (
+                  <div className="mt-4 flex items-center justify-between gap-3">
+                    <p className="text-xs text-gray-500">
+                      {totalCount} utilisateur{totalCount > 1 ? "s" : ""} — page {page}/
+                      {totalPages}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 disabled:opacity-40 hover:bg-gray-50"
+                        aria-label="Page précédente"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={page >= totalPages}
+                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-700 disabled:opacity-40 hover:bg-gray-50"
+                        aria-label="Page suivante"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      ) : null}
 
       {mounted &&
         selectedUserId &&
@@ -475,18 +537,34 @@ export default function AdminUsersStatsSection() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="shrink-0 border-b border-gray-100 bg-gradient-to-r from-blue-600 to-indigo-600 px-4 sm:px-6 py-4 flex items-start justify-between gap-3">
-                <div className="min-w-0 text-white">
-                  <p className="text-xs uppercase tracking-wide text-blue-100">
-                    {detail?.user.role === "supplier"
-                      ? "Statistiques fournisseur"
-                      : "Statistiques laboratoire"}
-                  </p>
-                  <h3 className="text-lg sm:text-xl font-bold truncate">
-                    {detail ? displayName(detail.user) : "Chargement…"}
-                  </h3>
-                  {detail?.user.email && (
-                    <p className="text-sm text-blue-50/90 truncate">{detail.user.email}</p>
-                  )}
+                <div className="flex min-w-0 items-start gap-3 text-white">
+                  <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white/20 ring-2 ring-white/30">
+                    {detail?.user.profileImage ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={getMediaUrl(detail.user.profileImage) || ""}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center text-sm font-bold">
+                        {(detail?.user.firstName || "?").charAt(0)}
+                      </span>
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs uppercase tracking-wide text-blue-100">
+                      {isSupplierRole(detail?.user.role)
+                        ? "Statistiques fournisseur"
+                        : "Statistiques laboratoire"}
+                    </p>
+                    <h3 className="text-lg sm:text-xl font-bold truncate">
+                      {detail ? displayName(detail.user) : "Chargement…"}
+                    </h3>
+                    {detail?.user.email && (
+                      <p className="text-sm text-blue-50/90 truncate">{detail.user.email}</p>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"

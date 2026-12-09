@@ -31,6 +31,7 @@ import { isPathAllowedForSouAdmin, isSouAdminRole, SOU_ADMIN_MENU_HREFS } from "
 import { io as socketIO } from "socket.io-client";
 import { getBaseUrl } from "@/lib/api-config";
 import { getMediaUrl } from "@/lib/media-url";
+import AppLoadingScreen from "@/components/AppLoadingScreen";
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Tableau de bord", href: "/dashboard" },
@@ -52,6 +53,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
   const [imageKey, setImageKey] = useState(0); // Key to force image refresh
@@ -89,24 +91,45 @@ export default function DashboardLayout({
   }, [sidebarOpen]);
 
   useEffect(() => {
+    const onLogout = () => {
+      // Soft nav to /login is handled by performLogout — avoid AppLoadingScreen flash.
+      setIsAuthenticated(false);
+      setUserRole(null);
+      setIsBootstrapping(false);
+    };
+    window.addEventListener("auth:logout", onLogout);
+    return () => window.removeEventListener("auth:logout", onLogout);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     const verify = async () => {
-      const session = await getSessionRole();
-      if (!session) {
-        router.push("/login");
-        return;
-      }
+      try {
+        const session = await getSessionRole();
+        if (cancelled) return;
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
 
-      if (session.role !== "admin" && session.role !== "sou-admin") {
-        router.push("/home");
-        return;
-      }
+        if (session.role !== "admin" && session.role !== "sou-admin") {
+          router.replace("/home");
+          return;
+        }
 
-      setIsAuthenticated(true);
-      setUserRole(session.role);
-      loadProfile();
+        setIsAuthenticated(true);
+        setUserRole(session.role);
+        loadProfile();
+        setIsBootstrapping(false);
+      } catch {
+        if (!cancelled) router.replace("/login");
+      }
     };
 
-    verify();
+    void verify();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   useEffect(() => {
@@ -349,8 +372,13 @@ export default function DashboardLayout({
     return `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=${imageKey}`;
   };
 
-  if (!isAuthenticated) {
+  // After logout, blank frame while router.replace(/login) runs — no Chargement flash.
+  if (!isAuthenticated && !isBootstrapping) {
     return null;
+  }
+
+  if (isBootstrapping || !isAuthenticated) {
+    return <AppLoadingScreen />;
   }
 
   const pageLabel =

@@ -44,6 +44,10 @@ import { revealCatalogFilters } from "@/lib/catalog-filters";
 import { inStockFirst, isOutOfStock } from "@/lib/stock-order";
 import FamilleFilterInput from "@/components/FamilleFilterInput";
 import RecommendedBadge from "@/components/RecommendedBadge";
+import PreReserveButton from "@/components/PreReserveButton";
+import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import AskMachinePriceButton from "@/components/AskMachinePriceButton";
+import { resolveOrderMaxQuantity } from "@/lib/order-quantity";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 type ItemKind = "reactif" | "machine" | "service";
@@ -783,11 +787,16 @@ export default function AllThingsPage() {
                           {KIND_LABEL[item.kind]}
                         </span>
                         {item.recommended && (
-                          <span className="absolute top-3 left-3">
-                            <RecommendedBadge />
-                          </span>
-                        )}
-                      </div>
+                        <div className="absolute top-3 left-3 flex flex-col gap-1">
+                          {item.recommended && <RecommendedBadge />}
+                          {item.kind !== "service" && (
+                            <StockAvailabilityBadge
+                              available={(item.quantity ?? 0) > 0}
+                              variant="button"
+                              className="px-2.5 py-1 text-[11px] shadow-sm w-fit"
+                            />
+                          )}
+                        </div>
                       <div className="p-4 space-y-2 flex-1 flex flex-col">
                         <h3 className="font-bold text-gray-900 line-clamp-2 group-hover:text-blue-600">
                           {item.name}
@@ -804,7 +813,12 @@ export default function AllThingsPage() {
                           </span>
                         </div>
                         {item.supplier && (
-                          <p className="text-xs text-gray-500 truncate">{item.supplier.name}</p>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <p className="text-xs text-gray-500 truncate">{item.supplier.name}</p>
+                            {item.supplier.usesFacturation ? (
+                              <FacturationBadge compact />
+                            ) : null}
+                          </div>
                         )}
                         <div className="flex items-center justify-between pt-2 border-t border-gray-100 gap-2">
                           <div className="flex items-center gap-1 text-blue-600 font-bold min-w-0">
@@ -824,7 +838,30 @@ export default function AllThingsPage() {
                           )}
                         </div>
                         <div className="flex gap-2 pt-2 mt-auto">
-                          {(item.kind === "reactif" || item.kind === "machine") && (
+                          {item.kind === "reactif" && item.quantity === 0 ? (
+                            !isGuest && item.supplier?.id ? (
+                              <PreReserveButton
+                                productId={item.id}
+                                name={item.name}
+                                price={item.price}
+                                image={item.images?.[0]}
+                                supplierId={item.supplier.id}
+                                supplierName={item.supplier.name}
+                                className="flex-1 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 bg-amber-600 text-white hover:bg-amber-700"
+                                label="Pré-réserver"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setLoginAlertOpen(true)}
+                                className="flex-1 py-2.5 rounded-xl font-semibold flex items-center justify-center gap-2 bg-amber-600 text-white hover:bg-amber-700"
+                              >
+                                Pré-réserver
+                              </button>
+                            )
+                          ) : null}
+                          {(item.kind === "reactif" || item.kind === "machine") &&
+                            !(item.kind === "reactif" && item.quantity === 0) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -838,6 +875,10 @@ export default function AllThingsPage() {
                                   price: item.price,
                                   supplierId: item.supplier?.id || "",
                                   itemType: item.kind === "machine" ? "machine" : "product",
+                                  maxQuantity: resolveOrderMaxQuantity(
+                                    item.quantity,
+                                    item.maxOrderQty
+                                  ),
                                 });
                                 setCartOpen(true);
                               }}
@@ -872,6 +913,22 @@ export default function AllThingsPage() {
                           )}
                         </div>
                       </div>
+                        {item.kind === "machine" && item.supplier?.id ? (
+                          <AskMachinePriceButton
+                            supplierId={item.supplier.id}
+                            machineId={item.id}
+                            machine={{
+                              name: item.name,
+                              brand: item.brand,
+                              category: item.category,
+                              sousCategory: item.sousCategory,
+                              deliveryTime: item.deliveryTime,
+                            }}
+                            compact
+                            onNeedLogin={() => setLoginAlertOpen(true)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-violet-600 bg-white py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                          />
+                        ) : null}
                     </div>
                   );
                 })}

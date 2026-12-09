@@ -1,10 +1,10 @@
-import AppLoadingScreen from "@/components/AppLoadingScreen";
-
-/** Same outer shell as public pages so Suspense fallback doesn't fight hydration. */
+/**
+ * Keep the root Suspense fallback empty.
+ * A full AppLoadingScreen here trapped users on /login (and other public
+ * routes) after logout while the page chunk compiled — looking like an
+ * endless "load". Route groups that need a spinner use their own loading.tsx
+ * or client gates (dashboard layouts, /home).
+ */
 export default function RootLoading() {
-  return (
-    <div className="min-h-screen bg-white overflow-x-hidden">
-      <AppLoadingScreen />
-    </div>
-  );
+  return null;
 }

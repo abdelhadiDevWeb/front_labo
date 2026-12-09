@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { MessageCircle, Search, Mail, Phone, Clock, CheckCircle, XCircle, Loader2, AlertCircle, Eye, X } from "lucide-react";
+import { MessageCircle, Search, Mail, Phone, Clock, CheckCircle, XCircle, Loader2, AlertCircle, Eye, X, AtSign } from "lucide-react";
 import { getAllProblems, markProblemAsRead, Problem, getSessionRole } from "@/lib/api";
 import { isSouAdminRole } from "@/lib/admin-access";
 
@@ -47,7 +47,8 @@ export default function ProblemsPage() {
               (problem) =>
                 problem.email.toLowerCase().includes(query) ||
                 problem.phone.toLowerCase().includes(query) ||
-                problem.message.toLowerCase().includes(query)
+                problem.message.toLowerCase().includes(query) ||
+                (problem.mentionedUserName || "").toLowerCase().includes(query)
             );
           }
           // Sort by creation date (newest first)
@@ -219,6 +220,13 @@ export default function ProblemsPage() {
                       </span>
                     </div>
                     <p className="text-sm text-gray-700 line-clamp-2">{problem.message}</p>
+                    {problem.mentionedUserName ? (
+                      <p className="text-xs text-indigo-700 flex items-center gap-1">
+                        <AtSign className="w-3.5 h-3.5" />
+                        {problem.mentionedUserRole === "client" ? "Labo" : "Fournisseur"}:{" "}
+                        {problem.mentionedUserName}
+                      </p>
+                    ) : null}
                     <div className="flex items-center justify-between gap-3 text-xs text-gray-500">
                       <span className="flex items-center gap-1">
                         <Phone className="w-3.5 h-3.5" />
@@ -244,6 +252,9 @@ export default function ProblemsPage() {
                       </th>
                       <th className="px-6 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                         Message
+                      </th>
+                      <th className="px-6 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                        Mention
                       </th>
                       <th className="px-6 py-4 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                         Date
@@ -280,6 +291,17 @@ export default function ProblemsPage() {
                           <p className="text-sm text-gray-900 line-clamp-2 max-w-md">
                             {problem.message}
                           </p>
+                        </td>
+                        <td className="px-6 py-4">
+                          {problem.mentionedUserName ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800">
+                              <AtSign className="w-3.5 h-3.5" />
+                              {problem.mentionedUserRole === "client" ? "Labo" : "Fournisseur"}:{" "}
+                              {problem.mentionedUserName}
+                            </span>
+                          ) : (
+                            <span className="text-sm text-gray-400">—</span>
+                          )}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center gap-2">
@@ -381,6 +403,20 @@ export default function ProblemsPage() {
                     <span className="text-xs sm:text-sm text-gray-900 break-words">{selectedProblem.phone}</span>
                   </div>
                 </div>
+
+                {/* Mention */}
+                {selectedProblem.mentionedUserName ? (
+                  <div>
+                    <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Mention</label>
+                    <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-indigo-50 rounded-lg">
+                      <AtSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 flex-shrink-0" />
+                      <span className="text-xs sm:text-sm text-indigo-900 break-words">
+                        {selectedProblem.mentionedUserRole === "client" ? "Laboratoire" : "Fournisseur"}:{" "}
+                        {selectedProblem.mentionedUserName}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* Message */}
                 <div>

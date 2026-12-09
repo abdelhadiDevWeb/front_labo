@@ -153,17 +153,11 @@ function CompareProductsContent() {
     }
     if (key === "quantity") {
       const inStock = product.quantity > 0;
-      const isBest = bestStock !== null && product.quantity === bestStock;
       return (
         <span className="inline-flex flex-wrap items-center justify-end gap-1.5 md:justify-center">
           <span className={`font-semibold ${inStock ? "text-green-600" : "text-red-600"}`}>
-            {inStock ? `${product.quantity} en stock` : "Rupture"}
+            {inStock ? "Disponible" : "Rupture"}
           </span>
-          {isBest && (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-              Plus grand stock
-            </span>
-          )}
         </span>
       );
     }
