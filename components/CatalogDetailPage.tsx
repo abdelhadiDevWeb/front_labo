@@ -112,6 +112,7 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
   const currentImage = images[Math.min(imageIndex, Math.max(0, images.length - 1))] || null;
   const stock = typeof item.quantity === "number" ? item.quantity : undefined;
   const outOfStock = item.quantity === 0;
+  const orderMaxQty = resolveOrderMaxQuantity(item.quantity, item.maxOrderQty);
   const isMachine = kind === "machine";
   const CARD = "bg-white rounded-2xl border border-gray-200 shadow-sm lg:shadow-lg p-4 sm:p-6";
   const mediaBox = "w-full aspect-square sm:aspect-auto sm:h-80 md:h-96";
@@ -129,7 +130,7 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
         price: item.price,
         supplierId: item.supplier?.id || "",
         itemType: "machine",
-        maxQuantity: stock,
+        maxQuantity: orderMaxQty ?? stock,
       },
       quantity
     );

@@ -748,7 +748,7 @@ function PublicitePageContent() {
     setSponsorMediaType("image");
   };
 
-  const kindOfLabel = (kind: MarketplaceKind) =>
+  const kindOfLabel = (kind: SponsorKind | MarketplaceKind) =>
     kind === "machine" ? "de la machine" : kind === "service" ? "du service" : "du produit";
 
   const renderSponsorMediaFields = (

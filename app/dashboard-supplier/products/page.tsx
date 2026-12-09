@@ -340,6 +340,7 @@ function ProductsPageContent() {
                     (s.payment_status && new Date(s.end_time) > new Date())
                 )
                 .map((s) => s.id_product)
+                .filter((id): id is string => typeof id === "string" && id.length > 0)
             ),
           ]);
         }

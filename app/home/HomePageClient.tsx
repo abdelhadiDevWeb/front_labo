@@ -54,6 +54,8 @@ import UniqueDataFields from "@/components/UniqueDataFields";
 import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogLocationBanner from "@/components/CatalogLocationBanner";
 import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
+import RecommendedBadge from "@/components/RecommendedBadge";
+import FacturationBadge from "@/components/FacturationBadge";
 import AskMachinePriceButton from "@/components/AskMachinePriceButton";
 import {
   getUniqueDataTitle,
@@ -1729,14 +1731,15 @@ export default function HomePage() {
                             Produit
                           </span>
                         </div>
-                        {product.quantity === 0 && (
-                        <div className="absolute top-3 left-3">
+                        <div className="absolute top-3 left-3 flex flex-col gap-1">
+                          {product.recommended && <RecommendedBadge />}
                           <StockAvailabilityBadge
                             available={product.quantity > 0}
                             variant="button"
-                            className="px-3 py-1 text-xs shadow-sm"
+                            className="px-3 py-1 text-xs shadow-sm w-fit"
                           />
                         </div>
+                      </div>
                     </Link>
 
                     {/* Content Section */}
@@ -1875,14 +1878,15 @@ export default function HomePage() {
                       <span className="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">
                         Machine
                       </span>
-                    </div>
-                      <div className="absolute top-3 left-3">
+                      <div className="absolute top-3 left-3 flex flex-col gap-1">
+                        {machine.recommended && <RecommendedBadge />}
                         <StockAvailabilityBadge
                           available={machine.quantity > 0}
                           variant="button"
-                          className="px-3 py-1 text-xs shadow-sm"
+                          className="px-3 py-1 text-xs shadow-sm w-fit"
                         />
                       </div>
+                    </div>
                     <div className="p-5 space-y-3 flex-1 flex flex-col">
                       <h3 className="text-lg font-bold text-gray-900 line-clamp-2 group-hover:text-blue-600">
                         {displayName}
@@ -1893,7 +1897,6 @@ export default function HomePage() {
                         guestOnly={!userRole}
                         hidePrices={!userRole}
                       />
-                      <div className="mt-auto flex gap-2">
                       <div className="mt-auto flex flex-col gap-2">
                         <div className="flex gap-2">
                           <button
@@ -1945,6 +1948,7 @@ export default function HomePage() {
                             className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-violet-600 bg-white py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
                           />
                         ) : null}
+                      </div>
                     </div>
                   </div>
                 );
