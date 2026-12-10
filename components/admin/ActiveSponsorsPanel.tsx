@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Crown,
@@ -10,8 +9,8 @@ import {
   Phone,
   Sparkles,
   Square,
-  X,
 } from "lucide-react";
+import DashboardModal from "@/components/DashboardModal";
 import {
   getActiveSponsors,
   stopActiveSponsor,
@@ -80,8 +79,6 @@ export default function ActiveSponsorsPanel({ onChanged }: ActiveSponsorsPanelPr
       setError(result.message || "Arrêt impossible");
     }
   };
-
-  const modalRoot = typeof document !== "undefined" ? document.body : null;
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-6">
@@ -215,62 +212,48 @@ export default function ActiveSponsorsPanel({ onChanged }: ActiveSponsorsPanelPr
         </div>
       )}
 
-      {modalRoot &&
-        confirmStop &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-3 mb-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-lg font-bold text-gray-900">Êtes-vous sûr ?</h4>
-                    <p className="text-sm text-gray-500 mt-1">
-                      Arrêter la publicité de{" "}
-                      <strong>
-                        {confirmStop.product?.name || itemTypeLabel(confirmStop.itemType)}
-                      </strong>
-                      ? Elle disparaîtra immédiatement du catalogue.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setConfirmStop(null)}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmStop(null)}
-                  disabled={busyId === confirmStop.id}
-                  className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void stop(confirmStop)}
-                  disabled={busyId === confirmStop.id}
-                  className="flex-1 px-4 py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {busyId === confirmStop.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Square className="w-4 h-4" />
-                  )}
-                  Oui, arrêter
-                </button>
-              </div>
+      {confirmStop && (
+        <DashboardModal
+          open
+          onClose={() => setConfirmStop(null)}
+          title="Êtes-vous sûr ?"
+          icon={<AlertTriangle className="h-5 w-5" />}
+          tone="admin"
+          size="sm"
+          disableClose={busyId === confirmStop.id}
+          footer={
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setConfirmStop(null)}
+                disabled={busyId === confirmStop.id}
+                className="w-full flex-1 px-4 py-2.5 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => void stop(confirmStop)}
+                disabled={busyId === confirmStop.id}
+                className="w-full flex-1 px-4 py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {busyId === confirmStop.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Square className="w-4 h-4" />
+                )}
+                Oui, arrêter
+              </button>
             </div>
-          </div>,
-          modalRoot
-        )}
+          }
+        >
+          <p className="text-sm text-gray-600">
+            Arrêter la publicité de{" "}
+            <strong>{confirmStop.product?.name || itemTypeLabel(confirmStop.itemType)}</strong>
+            ? Elle disparaîtra immédiatement du catalogue.
+          </p>
+        </DashboardModal>
+      )}
     </div>
   );
 }

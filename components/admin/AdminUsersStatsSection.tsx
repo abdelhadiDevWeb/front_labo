@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -32,7 +31,6 @@ import {
   Store,
   TrendingUp,
   Users,
-  X,
 } from "lucide-react";
 import {
   AdminStatsUserSummary,
@@ -41,6 +39,7 @@ import {
   getAdminUserStatistics,
   getAdminUsersForStatistics,
 } from "@/lib/api";
+import DashboardModal from "@/components/DashboardModal";
 import ExpandableValue from "@/components/ExpandableValue";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { getMediaUrl } from "@/lib/media-url";
@@ -116,11 +115,6 @@ export default function AdminUsersStatsSection() {
   const [detail, setDetail] = useState<AdminUserStatistics | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     setPage(1);
@@ -522,61 +516,40 @@ export default function AdminUsersStatsSection() {
         </>
       ) : null}
 
-      {mounted &&
-        selectedUserId &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-6"
-            onClick={() => setSelectedUserId(null)}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Statistiques utilisateur"
-          >
-            <div
-              className="bg-white w-full max-w-5xl h-[min(92dvh,920px)] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="shrink-0 border-b border-gray-100 bg-gradient-to-r from-blue-600 to-indigo-600 px-4 sm:px-6 py-4 flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3 text-white">
-                  <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white/20 ring-2 ring-white/30">
-                    {detail?.user.profileImage ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={getMediaUrl(detail.user.profileImage) || ""}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center text-sm font-bold">
-                        {(detail?.user.firstName || "?").charAt(0)}
-                      </span>
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs uppercase tracking-wide text-blue-100">
-                      {isSupplierRole(detail?.user.role)
-                        ? "Statistiques fournisseur"
-                        : "Statistiques laboratoire"}
-                    </p>
-                    <h3 className="text-lg sm:text-xl font-bold truncate">
-                      {detail ? displayName(detail.user) : "Chargement…"}
-                    </h3>
-                    {detail?.user.email && (
-                      <p className="text-sm text-blue-50/90 truncate">{detail.user.email}</p>
-                    )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedUserId(null)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white/90 hover:bg-white/15"
-                  aria-label="Fermer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 sm:px-6 py-3 bg-gray-50">
+      <DashboardModal
+        open={!!selectedUserId}
+        onClose={() => setSelectedUserId(null)}
+        title={detail ? displayName(detail.user) : "Chargement…"}
+        subtitle={
+          <>
+            <span className="block uppercase tracking-wide">
+              {isSupplierRole(detail?.user.role)
+                ? "Statistiques fournisseur"
+                : "Statistiques laboratoire"}
+            </span>
+            {detail?.user.email && <span className="block truncate">{detail.user.email}</span>}
+          </>
+        }
+        icon={
+          <span className="relative block h-full w-full overflow-hidden rounded-xl">
+            {detail?.user.profileImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={getMediaUrl(detail.user.profileImage) || ""}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center text-sm font-bold">
+                {(detail?.user.firstName || "?").charAt(0)}
+              </span>
+            )}
+          </span>
+        }
+        tone="admin"
+        size="xl"
+      >
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
                 {PERIODS.map((p) => (
                   <button
                     key={p.id}
@@ -592,11 +565,13 @@ export default function AdminUsersStatsSection() {
                   </button>
                 ))}
                 {detail?.periodRangeLabel && (
-                  <span className="ml-auto text-xs text-gray-500">{detail.periodRangeLabel}</span>
+                  <span className="w-full text-xs text-gray-500 sm:ml-auto sm:w-auto">
+                    {detail.periodRangeLabel}
+                  </span>
                 )}
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <div>
                 {detailLoading ? (
                   <div className="flex justify-center py-16">
                     <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
@@ -871,10 +846,7 @@ export default function AdminUsersStatsSection() {
                   </div>
                 )}
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      </DashboardModal>
     </section>
   );
 }

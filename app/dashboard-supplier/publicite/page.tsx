@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createPortal } from "react-dom";
+import DashboardModal from "@/components/DashboardModal";
 import {
   Package,
   Filter,
@@ -241,7 +241,7 @@ function PublicitePageContent() {
   const [sponsorImagePreview, setSponsorImagePreview] = useState<string | null>(null);
   const [sponsorMediaType, setSponsorMediaType] = useState<"image" | "video">("image");
   const [sponsorVideoPreview, setSponsorVideoPreview] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const [, setMounted] = useState(false);
   const [failedImageIds, setFailedImageIds] = useState<Set<string>>(new Set());
   const [fichePdfViewer, setFichePdfViewer] = useState<{
     url: string;
@@ -1915,27 +1915,60 @@ function PublicitePageContent() {
         </div>
       </div>
 
-      {mounted &&
-        showVipSponsorModal &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-purple-600 to-indigo-600 p-6 flex items-center justify-between rounded-t-2xl">
-                <div className="flex items-center gap-3">
-                  <Crown className="w-6 h-6 text-white" />
-                  <h3 className="text-xl font-bold text-white">Publicité VIP</h3>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowVipSponsorModal(false);
-                    resetSponsorMedia();
-                  }}
-                  className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleCreateSponsor} className="p-6 space-y-4">
+      <DashboardModal
+        open={showVipSponsorModal}
+        onClose={() => {
+          setShowVipSponsorModal(false);
+          resetSponsorMedia();
+        }}
+        title="Publicité VIP"
+        icon={<Crown className="h-5 w-5" />}
+        tone="supplier"
+        size="md"
+        zIndexClassName="z-[10010]"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setShowVipSponsorModal(false);
+                resetSponsorMedia();
+              }}
+              className="w-full px-4 py-3 border border-gray-300 bg-white rounded-xl text-gray-700 hover:bg-gray-50 sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="vip-sponsor-form"
+              disabled={
+                isCreatingSponsor ||
+                !selectedPlanId ||
+                (sponsorItemKind === "fiche"
+                  ? !sponsorImageFile
+                  : !selectedProductId)
+              }
+              className="w-full px-4 py-3 bg-purple-600 text-white rounded-xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2 sm:w-auto"
+            >
+              {isCreatingSponsor ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : vipPaymentMethod === "hand_to_hand" ? (
+                <HandCoins className="w-4 h-4" />
+              ) : (
+                <CreditCard className="w-4 h-4" />
+              )}
+              {vipPaymentMethod === "hand_to_hand"
+                ? "Demander (main à main)"
+                : "Payer avec Chargily"}
+            </button>
+          </div>
+        }
+      >
+              <form
+                id="vip-sponsor-form"
+                onSubmit={handleCreateSponsor}
+                className="space-y-4"
+              >
                 {renderSponsorItemPicker("vip")}
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-2">
@@ -2011,67 +2044,59 @@ function PublicitePageContent() {
                       : "Vous serez redirigé vers Chargily pour payer en ligne (EDAHABIA / CIB)."}
                   </div>
                 )}
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowVipSponsorModal(false);
-                      resetSponsorMedia();
-                    }}
-                    className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      isCreatingSponsor ||
-                      !selectedPlanId ||
-                      (sponsorItemKind === "fiche"
-                        ? !sponsorImageFile
-                        : !selectedProductId)
-                    }
-                    className="flex-1 px-4 py-3 bg-purple-600 text-white rounded-xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isCreatingSponsor ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : vipPaymentMethod === "hand_to_hand" ? (
-                      <HandCoins className="w-4 h-4" />
-                    ) : (
-                      <CreditCard className="w-4 h-4" />
-                    )}
-                    {vipPaymentMethod === "hand_to_hand"
-                      ? "Demander (main à main)"
-                      : "Payer avec Chargily"}
-                  </button>
-                </div>
               </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      </DashboardModal>
 
-      {mounted &&
-        showSubscriptionSponsorModal &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-green-700 to-emerald-800 p-6 flex items-center justify-between rounded-t-2xl">
-                <div className="flex items-center gap-3">
-                  <Sparkles className="w-6 h-6 text-white" />
-                  <h3 className="text-xl font-bold text-white">Publicité abonnement</h3>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowSubscriptionSponsorModal(false);
-                    resetSponsorMedia();
-                  }}
-                  className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleCreateSubscriptionSponsor} className="p-6 space-y-4">
+      <DashboardModal
+        open={showSubscriptionSponsorModal}
+        onClose={() => {
+          setShowSubscriptionSponsorModal(false);
+          resetSponsorMedia();
+        }}
+        title="Publicité abonnement"
+        icon={<Sparkles className="h-5 w-5" />}
+        tone="supplier"
+        size="md"
+        zIndexClassName="z-[10010]"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setShowSubscriptionSponsorModal(false);
+                resetSponsorMedia();
+              }}
+              className="w-full px-4 py-3 border border-gray-300 bg-white rounded-xl text-gray-700 hover:bg-gray-50 sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="subscription-sponsor-form"
+              disabled={
+                isCreatingSubscriptionSponsor ||
+                !subscriptionQuota?.canCreateSubscriptionSponsor ||
+                (sponsorItemKind === "fiche"
+                  ? !sponsorImageFile
+                  : !selectedSubscriptionProductId)
+              }
+              className="w-full px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2 sm:w-auto"
+            >
+              {isCreatingSubscriptionSponsor ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              Activer (gratuit)
+            </button>
+          </div>
+        }
+      >
+              <form
+                id="subscription-sponsor-form"
+                onSubmit={handleCreateSubscriptionSponsor}
+                className="space-y-4"
+              >
                 {subscriptionQuota && (
                   <div className="p-4 bg-green-50 border border-green-200 rounded-xl text-sm text-green-900 space-y-2">
                     <p>
@@ -2111,41 +2136,8 @@ function PublicitePageContent() {
                   </div>
                 )}
                 {renderSponsorItemPicker("subscription")}
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSubscriptionSponsorModal(false);
-                      resetSponsorMedia();
-                    }}
-                    className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      isCreatingSubscriptionSponsor ||
-                      !subscriptionQuota?.canCreateSubscriptionSponsor ||
-                      (sponsorItemKind === "fiche"
-                        ? !sponsorImageFile
-                        : !selectedSubscriptionProductId)
-                    }
-                    className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isCreatingSubscriptionSponsor ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
-                    )}
-                    Activer (gratuit)
-                  </button>
-                </div>
               </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      </DashboardModal>
 
 
     </div>

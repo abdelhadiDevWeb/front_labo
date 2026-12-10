@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   FolderTree,
@@ -32,6 +31,7 @@ import {
 } from "@/lib/api";
 import { isSouAdminRole } from "@/lib/admin-access";
 import { getMediaUrl } from "@/lib/media-url";
+import DashboardModal from "@/components/DashboardModal";
 
 type ModalType =
   | "createCategory"
@@ -71,7 +71,6 @@ export default function CategoriesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
   const [allowed, setAllowed] = useState(false);
 
   const [categoryName, setCategoryName] = useState("");
@@ -86,7 +85,6 @@ export default function CategoriesPage() {
   const [sousCategoryImagePreview, setSousCategoryImagePreview] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
     void getSessionRole().then((session) => {
       if (isSouAdminRole(session?.role)) {
         router.replace("/dashboard");
@@ -465,7 +463,7 @@ export default function CategoriesPage() {
   });
 
   const renderModal = () => {
-    if (!modalType || !mounted) return null;
+    if (!modalType) return null;
 
     const isCategoryModal = modalType === "createCategory" || modalType === "editCategory";
     const isSousModal = modalType === "createSousCategory" || modalType === "editSousCategory";
@@ -484,214 +482,215 @@ export default function CategoriesPage() {
       editSousCategory: handleUpdateSousCategory,
     }[modalType];
 
-    return createPortal(
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-        <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={closeModal} />
-        <div className="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-gray-200 max-h-[90vh] overflow-y-auto">
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
-            <h3 className="text-lg font-bold text-gray-900">{title}</h3>
-            <button onClick={closeModal} className="rounded-lg p-2 hover:bg-gray-100">
-              <X className="h-5 w-5 text-gray-500" />
+    return (
+      <DashboardModal
+        open
+        onClose={closeModal}
+        title={title}
+        icon={
+          modalType.startsWith("create") ? <Plus className="h-5 w-5" /> : <Edit className="h-5 w-5" />
+        }
+        tone="admin"
+        size="md"
+        disableClose={isSubmitting}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+            <button
+              type="button"
+              onClick={closeModal}
+              className="rounded-xl border border-gray-300 px-4 py-3 font-medium text-gray-700 hover:bg-gray-50 sm:min-w-[7rem]"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="category-modal-form"
+              disabled={isSubmitting}
+              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50 sm:min-w-[7rem]"
+            >
+              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {modalType.startsWith("create") ? "Créer" : "Enregistrer"}
             </button>
           </div>
-
-          <form onSubmit={onSubmit} className="space-y-4 p-6">
-            {error && (
-              <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-                <p className="whitespace-pre-line">{error}</p>
-              </div>
-            )}
-            {isCategoryModal && (
-              <>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Nom de la catégorie *</label>
-                  <input
-                    type="text"
-                    required
-                    value={categoryName}
-                    onChange={(e) => setCategoryName(e.target.value)}
-                    className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                    placeholder="Ex: Réactifs"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Type *</label>
-                  <select
-                    required
-                    value={categoryType}
-                    onChange={(e) =>
-                      setCategoryType(e.target.value as "machine" | "services" | "product")
-                    }
-                    className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500 bg-white"
-                  >
-                    <option value="product">Produit</option>
-                    <option value="machine">Machine</option>
-                    <option value="services">Services</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Description *</label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={categoryDes}
-                    onChange={(e) => setCategoryDes(e.target.value)}
-                    className="w-full resize-none rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                    placeholder="Description de la catégorie..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">
-                    Image {modalType === "createCategory" ? "*" : "(optionnel)"}
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    required={modalType === "createCategory"}
-                    onChange={(e) =>
-                      handleImageChange(
-                        e.target.files?.[0] || null,
-                        setCategoryImage,
-                        setCategoryImagePreview
-                      )
-                    }
-                    className="w-full rounded-xl border border-gray-300 px-4 py-2 text-sm"
-                  />
-                  {categoryImagePreview && (
-                    <img
-                      src={categoryImagePreview}
-                      alt="Preview"
-                      className="mt-3 h-32 w-full rounded-xl object-cover border border-gray-200"
-                    />
-                  )}
-                </div>
-                {isCategoryModal && (
-                  <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 space-y-3">
-                    <div className="flex items-start gap-2">
-                      <FileSpreadsheet className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <label className="block text-sm font-medium text-gray-800">
-                          Fichier Excel *
-                        </label>
-                        <p className="text-xs text-gray-600 mt-1">
-                          {modalType === "editCategory"
-                            ? "Fichier obligatoire. Vous pouvez conserver le fichier actuel ou en importer un nouveau. "
-                            : "Fichier obligatoire. "}
-                          Seule la première ligne (les noms des colonnes) est utilisée : elle
-                          devient le modèle que les fournisseurs remplissent pour cette catégorie (
-                          {categoryType === "machine"
-                            ? "machines"
-                            : categoryType === "services"
-                              ? "services"
-                              : "produits"}
-                          ). Les lignes de données du fichier ne sont pas importées.
-                        </p>
-                      </div>
-                    </div>
-                    {modalType === "editCategory" && (
-                      <CurrentExcelPanel
-                        excelFile={selectedCategory?.excelFile}
-                        excelFileName={selectedCategory?.excelFileName}
-                      />
-                    )}
-                    <input
-                      type="file"
-                      accept=".xlsx,.xls"
-                      required={
-                        modalType === "createCategory" ||
-                        (modalType === "editCategory" && !selectedCategory?.excelFile)
-                      }
-                      onChange={(e) =>
-                        pickExcelFile(
-                          e.target.files?.[0] || null,
-                          setCategoryExcelFile,
-                          e.target
-                        )
-                      }
-                      className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm"
-                    />
-                    {categoryExcelFile && (
-                      <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm">
-                        <span className="truncate text-green-800 font-medium">
-                          Nouveau fichier : {categoryExcelFile.name}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCategoryExcelFile(null)}
-                          className="ml-2 rounded p-1 text-red-600 hover:bg-red-50"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-
-            {isSousModal && (
-              <>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">Nom de la sous-catégorie *</label>
-                  <input
-                    type="text"
-                    required
-                    value={sousCategoryName}
-                    onChange={(e) => setSousCategoryName(e.target.value)}
-                    className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                    placeholder="Ex: PCR"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">
-                    Image {modalType === "createSousCategory" ? "*" : "(optionnel)"}
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    required={modalType === "createSousCategory"}
-                    onChange={(e) =>
-                      handleImageChange(
-                        e.target.files?.[0] || null,
-                        setSousCategoryImage,
-                        setSousCategoryImagePreview
-                      )
-                    }
-                    className="w-full rounded-xl border border-gray-300 px-4 py-2 text-sm"
-                  />
-                  {sousCategoryImagePreview && (
-                    <img
-                      src={sousCategoryImagePreview}
-                      alt="Preview"
-                      className="mt-3 h-32 w-full rounded-xl object-cover border border-gray-200"
-                    />
-                  )}
-                </div>
-              </>
-            )}
-
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="flex-1 rounded-xl border border-gray-300 px-4 py-3 font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Annuler
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {modalType.startsWith("create") ? "Créer" : "Enregistrer"}
-              </button>
+        }
+      >
+        <form id="category-modal-form" onSubmit={onSubmit} className="space-y-4">
+          {error && (
+            <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+              <p className="whitespace-pre-line">{error}</p>
             </div>
-          </form>
-        </div>
-      </div>,
-      document.body
+          )}
+          {isCategoryModal && (
+            <>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Nom de la catégorie *</label>
+                <input
+                  type="text"
+                  required
+                  value={categoryName}
+                  onChange={(e) => setCategoryName(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ex: Réactifs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Type *</label>
+                <select
+                  required
+                  value={categoryType}
+                  onChange={(e) =>
+                    setCategoryType(e.target.value as "machine" | "services" | "product")
+                  }
+                  className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500 bg-white"
+                >
+                  <option value="product">Produit</option>
+                  <option value="machine">Machine</option>
+                  <option value="services">Services</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Description *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={categoryDes}
+                  onChange={(e) => setCategoryDes(e.target.value)}
+                  className="w-full resize-none rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                  placeholder="Description de la catégorie..."
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Image {modalType === "createCategory" ? "*" : "(optionnel)"}
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  required={modalType === "createCategory"}
+                  onChange={(e) =>
+                    handleImageChange(
+                      e.target.files?.[0] || null,
+                      setCategoryImage,
+                      setCategoryImagePreview
+                    )
+                  }
+                  className="w-full rounded-xl border border-gray-300 px-4 py-2 text-sm"
+                />
+                {categoryImagePreview && (
+                  <img
+                    src={categoryImagePreview}
+                    alt="Preview"
+                    className="mt-3 h-32 w-full rounded-xl object-cover border border-gray-200"
+                  />
+                )}
+              </div>
+              {isCategoryModal && (
+                <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 space-y-3">
+                  <div className="flex items-start gap-2">
+                    <FileSpreadsheet className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <label className="block text-sm font-medium text-gray-800">
+                        Fichier Excel *
+                      </label>
+                      <p className="text-xs text-gray-600 mt-1">
+                        {modalType === "editCategory"
+                          ? "Fichier obligatoire. Vous pouvez conserver le fichier actuel ou en importer un nouveau. "
+                          : "Fichier obligatoire. "}
+                        Seule la première ligne (les noms des colonnes) est utilisée : elle
+                        devient le modèle que les fournisseurs remplissent pour cette catégorie (
+                        {categoryType === "machine"
+                          ? "machines"
+                          : categoryType === "services"
+                            ? "services"
+                            : "produits"}
+                        ). Les lignes de données du fichier ne sont pas importées.
+                      </p>
+                    </div>
+                  </div>
+                  {modalType === "editCategory" && (
+                    <CurrentExcelPanel
+                      excelFile={selectedCategory?.excelFile}
+                      excelFileName={selectedCategory?.excelFileName}
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls"
+                    required={
+                      modalType === "createCategory" ||
+                      (modalType === "editCategory" && !selectedCategory?.excelFile)
+                    }
+                    onChange={(e) =>
+                      pickExcelFile(
+                        e.target.files?.[0] || null,
+                        setCategoryExcelFile,
+                        e.target
+                      )
+                    }
+                    className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm"
+                  />
+                  {categoryExcelFile && (
+                    <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm">
+                      <span className="truncate text-green-800 font-medium">
+                        Nouveau fichier : {categoryExcelFile.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCategoryExcelFile(null)}
+                        className="ml-2 rounded p-1 text-red-600 hover:bg-red-50"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {isSousModal && (
+            <>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Nom de la sous-catégorie *</label>
+                <input
+                  type="text"
+                  required
+                  value={sousCategoryName}
+                  onChange={(e) => setSousCategoryName(e.target.value)}
+                  className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ex: PCR"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Image {modalType === "createSousCategory" ? "*" : "(optionnel)"}
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  required={modalType === "createSousCategory"}
+                  onChange={(e) =>
+                    handleImageChange(
+                      e.target.files?.[0] || null,
+                      setSousCategoryImage,
+                      setSousCategoryImagePreview
+                    )
+                  }
+                  className="w-full rounded-xl border border-gray-300 px-4 py-2 text-sm"
+                />
+                {sousCategoryImagePreview && (
+                  <img
+                    src={sousCategoryImagePreview}
+                    alt="Preview"
+                    className="mt-3 h-32 w-full rounded-xl object-cover border border-gray-200"
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </form>
+      </DashboardModal>
     );
   };
 

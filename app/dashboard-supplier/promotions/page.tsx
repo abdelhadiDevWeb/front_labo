@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { createPortal } from "react-dom";
 import {
   Percent,
   Plus,
   Edit,
   Trash2,
   Search,
-  X,
   Loader2,
   Package,
   Calendar,
@@ -33,6 +31,7 @@ import {
   Promotion,
 } from "@/lib/api";
 import { getMediaUrl } from "@/lib/media-url";
+import DashboardModal from "@/components/DashboardModal";
 
 type OfferType = "price" | "gift";
 
@@ -527,7 +526,7 @@ export default function PromotionsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const [, setMounted] = useState(false);
   const [createForm, setCreateForm] = useState<PromotionFormState>(emptyForm);
   const [updateForm, setUpdateForm] = useState<PromotionFormState>(emptyForm);
 
@@ -977,103 +976,84 @@ export default function PromotionsPage() {
         )}
       </div>
 
-      {mounted &&
-        showCreateModal &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-green-700 to-emerald-800 p-6 flex items-center justify-between rounded-t-2xl">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                  <Plus className="w-6 h-6" />
-                  Nouvelle promotion
-                </h3>
-                <button
-                  onClick={() => setShowCreateModal(false)}
-                  className="text-white/80 hover:text-white p-2"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleCreate} className="p-6 space-y-4">
-                <PromotionFormFields
-                  form={createForm}
-                  setForm={setCreateForm}
-                  onKindChange={handleKindChange}
-                  onProductSelect={handleProductSelect}
-                  onOfferTypeChange={handleOfferTypeChange}
-                />
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="flex-1 px-4 py-3 border rounded-xl"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Créer
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <DashboardModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Nouvelle promotion"
+        icon={<Plus className="h-5 w-5" />}
+        tone="supplier"
+        size="md"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="w-full px-4 py-3 border bg-white rounded-xl sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="promotion-create-form"
+              disabled={isSubmitting}
+              className="w-full px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2 sm:w-auto"
+            >
+              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              Créer
+            </button>
+          </div>
+        }
+      >
+        <form id="promotion-create-form" onSubmit={handleCreate} className="space-y-4">
+          <PromotionFormFields
+            form={createForm}
+            setForm={setCreateForm}
+            onKindChange={handleKindChange}
+            onProductSelect={handleProductSelect}
+            onOfferTypeChange={handleOfferTypeChange}
+          />
+        </form>
+      </DashboardModal>
 
-      {mounted &&
-        showUpdateModal &&
-        selectedPromotion &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-green-700 to-emerald-800 p-6 flex items-center justify-between rounded-t-2xl">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                  <Edit className="w-6 h-6" />
-                  Modifier la promotion
-                </h3>
-                <button
-                  onClick={() => setShowUpdateModal(false)}
-                  className="text-white/80 hover:text-white p-2"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleUpdate} className="p-6 space-y-4">
-                <PromotionFormFields
-                  form={updateForm}
-                  setForm={setUpdateForm}
-                  onKindChange={handleKindChange}
-                  onProductSelect={handleProductSelect}
-                  onOfferTypeChange={handleOfferTypeChange}
-                  isUpdate
-                />
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowUpdateModal(false)}
-                    className="flex-1 px-4 py-3 border rounded-xl"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Enregistrer
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <DashboardModal
+        open={showUpdateModal && !!selectedPromotion}
+        onClose={() => setShowUpdateModal(false)}
+        title="Modifier la promotion"
+        icon={<Edit className="h-5 w-5" />}
+        tone="supplier"
+        size="md"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setShowUpdateModal(false)}
+              className="w-full px-4 py-3 border bg-white rounded-xl sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="promotion-update-form"
+              disabled={isSubmitting}
+              className="w-full px-4 py-3 bg-green-600 text-white rounded-xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2 sm:w-auto"
+            >
+              {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              Enregistrer
+            </button>
+          </div>
+        }
+      >
+        <form id="promotion-update-form" onSubmit={handleUpdate} className="space-y-4">
+          <PromotionFormFields
+            form={updateForm}
+            setForm={setUpdateForm}
+            onKindChange={handleKindChange}
+            onProductSelect={handleProductSelect}
+            onOfferTypeChange={handleOfferTypeChange}
+            isUpdate
+          />
+        </form>
+      </DashboardModal>
     </div>
   );
 }

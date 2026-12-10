@@ -1,14 +1,12 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   ScrollText,
   Plus,
   Edit,
   Trash2,
-  X,
   Loader2,
   CheckCircle,
   AlertCircle,
@@ -16,6 +14,7 @@ import {
   Truck,
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
+import DashboardModal from "@/components/DashboardModal";
 import {
   getAllPolicies,
   createPolicy,
@@ -63,8 +62,6 @@ export default function PoliciesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
   const [showModal, setShowModal] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<Policy | null>(null);
   const [form, setForm] = useState<PolicyFormData>(emptyForm("labo"));
@@ -89,7 +86,6 @@ export default function PoliciesPage() {
   }, []);
 
   useEffect(() => {
-    setMounted(true);
     const checkRole = async () => {
       const session = await getSessionRole();
       if (session?.role === "sou-admin") {
@@ -297,99 +293,86 @@ export default function PoliciesPage() {
         })}
       </div>
 
-      {mounted &&
-        showModal &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90dvh] flex flex-col">
-              <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-4 sm:p-6 flex items-center justify-between rounded-t-2xl flex-shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white/20 rounded-lg">
-                    {editingPolicy ? <Edit className="w-5 h-5 text-white" /> : <Plus className="w-5 h-5 text-white" />}
-                  </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-white">
-                    {editingPolicy ? "Modifier la politique" : "Nouvelle politique"}
-                  </h3>
-                </div>
-                <button
-                  onClick={closeModal}
-                  aria-label="Fermer"
-                  className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
-                <div>
-                  <label htmlFor="policy-type" className="block text-sm font-semibold text-gray-700 mb-2">
-                    Type <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    id="policy-type"
-                    value={form.type}
-                    onChange={(e) => setForm({ ...form, type: e.target.value as PolicyType })}
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white text-base sm:text-sm"
-                  >
-                    {SECTIONS.map((s) => (
-                      <option key={s.type} value={s.type}>
-                        {TYPE_LABELS[s.type]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="policy-title" className="block text-sm font-semibold text-gray-700 mb-2">
-                    Titre <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="policy-title"
-                    type="text"
-                    required
-                    maxLength={200}
-                    value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                    placeholder="Ex : Conditions d'utilisation"
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="policy-text" className="block text-sm font-semibold text-gray-700 mb-2">
-                    Texte <span className="text-red-500">*</span>
-                  </label>
-                  <textarea
-                    id="policy-text"
-                    required
-                    maxLength={20000}
-                    rows={10}
-                    value={form.text}
-                    onChange={(e) => setForm({ ...form, text: e.target.value })}
-                    placeholder="Rédigez le contenu de la politique..."
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y text-base sm:text-sm"
-                  />
-                  <p className="mt-1 text-xs text-gray-400 text-right">{form.text.length} / 20000</p>
-                </div>
-                <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                    {editingPolicy ? "Enregistrer" : "Créer"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <DashboardModal
+        open={showModal}
+        onClose={closeModal}
+        title={editingPolicy ? "Modifier la politique" : "Nouvelle politique"}
+        icon={editingPolicy ? <Edit className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+        tone="admin"
+        size="md"
+        disableClose={isSubmitting}
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={closeModal}
+              className="px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 sm:min-w-[7rem]"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="policy-form"
+              disabled={isSubmitting}
+              className="px-4 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2 sm:min-w-[7rem]"
+            >
+              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {editingPolicy ? "Enregistrer" : "Créer"}
+            </button>
+          </div>
+        }
+      >
+        <form id="policy-form" onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="policy-type" className="block text-sm font-semibold text-gray-700 mb-2">
+              Type <span className="text-red-500">*</span>
+            </label>
+            <select
+              id="policy-type"
+              value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value as PolicyType })}
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white text-base sm:text-sm"
+            >
+              {SECTIONS.map((s) => (
+                <option key={s.type} value={s.type}>
+                  {TYPE_LABELS[s.type]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="policy-title" className="block text-sm font-semibold text-gray-700 mb-2">
+              Titre <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="policy-title"
+              type="text"
+              required
+              maxLength={200}
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="Ex : Conditions d'utilisation"
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-base sm:text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="policy-text" className="block text-sm font-semibold text-gray-700 mb-2">
+              Texte <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              id="policy-text"
+              required
+              maxLength={20000}
+              rows={10}
+              value={form.text}
+              onChange={(e) => setForm({ ...form, text: e.target.value })}
+              placeholder="Rédigez le contenu de la politique..."
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y text-base sm:text-sm"
+            />
+            <p className="mt-1 text-xs text-gray-400 text-right">{form.text.length} / 20000</p>
+          </div>
+        </form>
+      </DashboardModal>
     </div>
   );
 }

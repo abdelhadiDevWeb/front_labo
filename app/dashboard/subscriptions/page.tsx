@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
+import DashboardModal from "@/components/DashboardModal";
 import {
   CreditCard,
   Search,
@@ -1744,32 +1744,50 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Create Subscription Modal */}
-      {mounted && showCreateModal && selectedUser && createPortal(
-        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-            <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-6 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <Plus className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Créer un abonnement</h3>
-                  <p className="text-sm text-blue-100 mt-0.5">
-                    Pour {selectedUser.firstName} {selectedUser.lastName}
-                  </p>
-                </div>
-              </div>
+      {selectedUser && (
+        <DashboardModal
+          open={mounted && showCreateModal}
+          onClose={() => {
+            setShowCreateModal(false);
+            setSelectedUser(null);
+          }}
+          title="Créer un abonnement"
+          subtitle={`Pour ${selectedUser.firstName} ${selectedUser.lastName}`}
+          icon={<Plus className="h-5 w-5" />}
+          tone="admin"
+          size="md"
+          disableClose={isCreating}
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setShowCreateModal(false);
                   setSelectedUser(null);
                 }}
-                className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-all"
+                className="w-full sm:w-auto sm:min-w-[130px] px-4 py-2.5 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-white transition-colors font-medium text-sm sm:text-base"
               >
-                <X className="w-6 h-6" />
+                Annuler
+              </button>
+              <button
+                type="submit"
+                form="create-subscription-form"
+                disabled={isCreating || !createFormData.typeId}
+                className="w-full sm:w-auto sm:min-w-[150px] px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
+              >
+                  {isCreating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Création...
+                    </>
+                  ) : (
+                    "Créer"
+                  )}
               </button>
             </div>
-            <form onSubmit={handleCreateSubscription} className="p-4 sm:p-6 space-y-3 sm:space-y-4">
+          }
+        >
+            <form id="create-subscription-form" onSubmit={handleCreateSubscription} className="space-y-3 sm:space-y-4">
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5 sm:mb-2">
                   Type d'abonnement <span className="text-red-500">*</span>
@@ -1863,67 +1881,59 @@ export default function SubscriptionsPage() {
                   </p>
                 </div>
               )}
-              <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateModal(false);
-                    setSelectedUser(null);
-                  }}
-                  className="flex-1 px-3 sm:px-4 py-2 border-2 border-gray-300 text-gray-700 rounded-lg sm:rounded-xl hover:bg-gray-50 transition-colors font-medium text-sm sm:text-base"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating || !createFormData.typeId}
-                  className="flex-1 px-3 sm:px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
-                >
-                  {isCreating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Création...
-                    </>
-                  ) : (
-                    "Créer"
-                  )}
-                </button>
-              </div>
             </form>
-              </div>
-            </div>,
-        document.body
+        </DashboardModal>
       )}
 
       {/* Update Subscription Modal */}
-      {mounted && showUpdateModal && selectedSubscription && createPortal(
-        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-            <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-6 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-                  <Edit className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-white">Modifier l'abonnement</h3>
-                  <p className="text-sm text-blue-100 mt-0.5">
-                    {selectedSubscription.id_user
-                      ? `${selectedSubscription.id_user.firstName} ${selectedSubscription.id_user.lastName}`
-                      : "Utilisateur"}
-                  </p>
-            </div>
-            </div>
+      {selectedSubscription && (
+        <DashboardModal
+          open={mounted && showUpdateModal}
+          onClose={() => {
+            setShowUpdateModal(false);
+            setSelectedSubscription(null);
+          }}
+          title="Modifier l'abonnement"
+          subtitle={
+            selectedSubscription.id_user
+              ? `${selectedSubscription.id_user.firstName} ${selectedSubscription.id_user.lastName}`
+              : "Utilisateur"
+          }
+          icon={<Edit className="h-5 w-5" />}
+          tone="admin"
+          size="md"
+          disableClose={isUpdating}
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setShowUpdateModal(false);
                   setSelectedSubscription(null);
                 }}
-                className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg transition-all"
+                className="w-full sm:w-auto sm:min-w-[130px] px-4 py-2.5 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-white transition-colors font-medium text-sm sm:text-base"
               >
-                <X className="w-6 h-6" />
+                Annuler
+              </button>
+              <button
+                type="submit"
+                form="update-subscription-form"
+                disabled={isUpdating}
+                className="w-full sm:w-auto sm:min-w-[150px] px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
+              >
+                  {isUpdating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Mise à jour...
+                    </>
+                  ) : (
+                    "Mettre à jour"
+                  )}
               </button>
             </div>
-            <form onSubmit={handleUpdateSubscription} className="p-6 space-y-4">
+          }
+        >
+            <form id="update-subscription-form" onSubmit={handleUpdateSubscription} className="space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">
                   Type d'abonnement <span className="text-red-500">*</span>
@@ -1975,64 +1985,26 @@ export default function SubscriptionsPage() {
                   className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none"
                 />
               </div>
-              <div className="flex gap-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowUpdateModal(false);
-                    setSelectedSubscription(null);
-                  }}
-                  className="flex-1 px-4 py-2 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50 transition-colors font-medium"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdating}
-                  className="flex-1 px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium"
-                >
-                  {isUpdating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Mise à jour...
-                    </>
-                  ) : (
-                    "Mettre à jour"
-                  )}
-                </button>
-              </div>
             </form>
-          </div>
-            </div>,
-        document.body
+        </DashboardModal>
       )}
 
       {/* Papers Modal */}
-      {mounted && showPapersModal && createPortal(
-        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-4 md:p-6">
-          <div className="bg-white rounded-xl sm:rounded-2xl shadow-2xl w-full max-w-3xl max-h-[95vh] sm:max-h-[90vh] overflow-y-auto">
-            <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-4 sm:p-6 flex items-center justify-between sticky top-0 z-10">
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                <div className="p-1.5 sm:p-2 bg-white/20 rounded-lg backdrop-blur-sm flex-shrink-0">
-                  <FileText className="w-4 h-4 sm:w-6 sm:h-6 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-base sm:text-lg md:text-xl font-bold text-white truncate">Papiers de l'utilisateur</h3>
-                  <p className="text-xs sm:text-sm text-blue-100 mt-0.5">Documents d'identité et certificats</p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setShowPapersModal(false);
-                  setSelectedUserPapers(null);
-                  setError(null);
-                }}
-                className="text-white/80 hover:text-white hover:bg-white/20 p-1.5 sm:p-2 rounded-lg transition-all flex-shrink-0 ml-2"
-              >
-                <X className="w-5 h-5 sm:w-6 sm:h-6" />
-              </button>
-            </div>
-            <div className="p-4 sm:p-6">
+      {mounted && showPapersModal && (
+        <DashboardModal
+          open
+          onClose={() => {
+            setShowPapersModal(false);
+            setSelectedUserPapers(null);
+            setError(null);
+          }}
+          title="Papiers de l'utilisateur"
+          subtitle="Documents d'identité et certificats"
+          icon={<FileText className="h-5 w-5" />}
+          tone="admin"
+          size="lg"
+        >
+            <div>
               {error && (
                 <div className="mb-3 sm:mb-4 bg-red-50 border border-red-200 text-red-800 px-3 sm:px-4 py-2 sm:py-3 rounded-lg text-xs sm:text-sm">
                   {error}
@@ -2107,50 +2079,59 @@ export default function SubscriptionsPage() {
                   <p className="text-gray-500 text-sm sm:text-base md:text-lg">Aucun papier trouvé pour cet utilisateur</p>
                 </div>
               )}
-      </div>
-      </div>
-        </div>,
-        document.body
+            </div>
+        </DashboardModal>
       )}
 
       {/* Create Subscription Type Modal */}
-      {mounted && showCreateTypeModal && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-md">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl min-h-[min(720px,90vh)] max-h-[92vh] flex flex-col overflow-hidden border border-gray-100">
-            {/* Header */}
-            <div className="relative overflow-hidden shrink-0">
-              <div className="absolute inset-0 bg-gradient-to-br from-blue-600 via-cyan-600 to-indigo-700" />
-              <div className="absolute inset-0 opacity-30 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.35),transparent_45%),radial-gradient(circle_at_80%_80%,rgba(255,255,255,0.2),transparent_40%)]" />
-              <div className="relative px-6 sm:px-8 py-6 sm:py-7 flex items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className="p-3 rounded-2xl bg-white/20 backdrop-blur-md border border-white/25 shadow-lg">
-                    <Sparkles className="w-7 h-7 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                      Nouveau type d&apos;abonnement
-                    </h3>
-                    <p className="text-sm sm:text-base text-blue-100/90 mt-1 max-w-lg">
-                      Configurez un plan complet : durée, prix, description et sponsors inclus pour les fournisseurs.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateTypeModal(false);
-                    setCreateTypeFormData(emptyCreateTypeForm());
-                  }}
-                  className="text-white/90 hover:text-white hover:bg-white/15 p-2.5 rounded-xl transition-all"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
+      {mounted && showCreateTypeModal && (
+        <DashboardModal
+          open
+          onClose={() => {
+            setShowCreateTypeModal(false);
+            setCreateTypeFormData(emptyCreateTypeForm());
+          }}
+          title="Nouveau type d&apos;abonnement"
+          subtitle="Configurez un plan complet : durée, prix, description et sponsors inclus pour les fournisseurs."
+          icon={<Sparkles className="h-5 w-5" />}
+          tone="admin"
+          size="full"
+          disableClose={isCreatingType}
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateTypeModal(false);
+                  setCreateTypeFormData(emptyCreateTypeForm());
+                }}
+                className="w-full sm:w-auto sm:min-w-[130px] px-4 py-2.5 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-white transition-colors font-medium text-sm sm:text-base"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                form="create-type-form"
+                disabled={isCreatingType}
+                className="w-full sm:w-auto sm:min-w-[150px] px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
+              >
+                  {isCreatingType ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Création en cours...
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-5 h-5" />
+                      Créer le type d&apos;abonnement
+                    </>
+                  )}
+              </button>
             </div>
-
-            {/* Body */}
-            <form onSubmit={handleCreateType} className="flex-1 overflow-y-auto">
-              <div className="p-6 sm:p-8 space-y-6">
+          }
+        >
+            <form id="create-type-form" onSubmit={handleCreateType}>
+              <div className="space-y-6">
                 <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-5 w-full min-w-0 overflow-hidden">
                   <PlanAudiencePicker
                     value={createTypeFormData.type}
@@ -2549,67 +2530,58 @@ export default function SubscriptionsPage() {
                 </div>
               </div>
 
-              {/* Footer actions */}
-              <div className="shrink-0 border-t border-gray-100 bg-gray-50/90 px-6 sm:px-8 py-5 flex flex-col-reverse sm:flex-row gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateTypeModal(false);
-                    setCreateTypeFormData(emptyCreateTypeForm());
-                  }}
-                  className="flex-1 px-5 py-3.5 border-2 border-gray-200 text-gray-700 rounded-xl hover:bg-white transition-colors font-semibold text-base"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingType}
-                  className="flex-1 px-5 py-3.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-semibold text-base shadow-lg shadow-blue-500/25"
-                >
-                  {isCreatingType ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      Création en cours...
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-5 h-5" />
-                      Créer le type d&apos;abonnement
-                    </>
-                  )}
-                </button>
-              </div>
             </form>
-          </div>
-        </div>,
-        document.body
+        </DashboardModal>
       )}
 
       {/* Update Subscription Type Modal */}
-      {mounted && showUpdateTypeModal && selectedType && createPortal(
-        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-4 md:p-6">
-          <div className="bg-white rounded-xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[95vh] sm:max-h-[90vh] overflow-y-auto">
-            <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-4 sm:p-6 flex items-center justify-between sticky top-0 z-10">
-              <div className="flex items-center gap-2 sm:gap-3">
-                <div className="p-1.5 sm:p-2 bg-white/20 rounded-lg backdrop-blur-sm flex-shrink-0">
-                  <Edit className="w-4 h-4 sm:w-6 sm:h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="text-lg sm:text-xl font-bold text-white">Modifier le type d'abonnement</h3>
-                  <p className="text-xs sm:text-sm text-blue-100 mt-0.5">{selectedType.name}</p>
-                </div>
-              </div>
+      {selectedType && (
+        <DashboardModal
+          open={mounted && showUpdateTypeModal}
+          onClose={() => {
+            setShowUpdateTypeModal(false);
+            setSelectedType(null);
+          }}
+          title="Modifier le type d'abonnement"
+          subtitle={selectedType.name}
+          icon={<Edit className="h-5 w-5" />}
+          tone="admin"
+          size="xl"
+          disableClose={isUpdatingType}
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
               <button
+                type="button"
                 onClick={() => {
                   setShowUpdateTypeModal(false);
                   setSelectedType(null);
                 }}
-                className="text-white/80 hover:text-white hover:bg-white/20 p-1.5 sm:p-2 rounded-lg transition-all flex-shrink-0 ml-2"
+                className="w-full sm:w-auto sm:min-w-[130px] px-4 py-2.5 border-2 border-gray-300 text-gray-700 rounded-xl hover:bg-white transition-colors font-medium text-sm sm:text-base"
               >
-                <X className="w-5 h-5 sm:w-6 sm:h-6" />
+                Annuler
+              </button>
+              <button
+                type="submit"
+                form="update-type-form"
+                disabled={isUpdatingType}
+                className="w-full sm:w-auto sm:min-w-[150px] px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
+              >
+                  {isUpdatingType ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Mise à jour...
+                    </>
+                  ) : (
+                    <>
+                      <Edit className="w-4 h-4" />
+                      Modifier
+                    </>
+                  )}
               </button>
             </div>
-            <form onSubmit={handleUpdateType} className="p-4 sm:p-6 space-y-3 sm:space-y-4">
+          }
+        >
+            <form id="update-type-form" onSubmit={handleUpdateType} className="space-y-3 sm:space-y-4">
               <PlanAudiencePicker
                 value={updateTypeFormData.type ?? "supplier"}
                 onChange={(type) => setUpdateTypeFormData({ ...updateTypeFormData, type })}
@@ -2878,39 +2850,8 @@ export default function SubscriptionsPage() {
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border-2 border-gray-200 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none"
                 />
               </div>
-              <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowUpdateTypeModal(false);
-                    setSelectedType(null);
-                  }}
-                  className="flex-1 px-3 sm:px-4 py-2 border-2 border-gray-300 text-gray-700 rounded-lg sm:rounded-xl hover:bg-gray-50 transition-colors font-medium text-sm sm:text-base"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUpdatingType}
-                  className="flex-1 px-3 sm:px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg sm:rounded-xl hover:from-blue-700 hover:to-cyan-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 font-medium text-sm sm:text-base"
-                >
-                  {isUpdatingType ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Mise à jour...
-                    </>
-                  ) : (
-                    <>
-                      <Edit className="w-4 h-4" />
-                      Modifier
-                    </>
-                  )}
-                </button>
-              </div>
             </form>
-          </div>
-        </div>,
-        document.body
+        </DashboardModal>
       )}
 
       {changePlanSubscription ? (
@@ -2943,56 +2884,32 @@ export default function SubscriptionsPage() {
         />
       ) : null}
 
-      {mounted && subscriptionToDelete && createPortal(
-        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-subscription-title"
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
-          >
-            <div className="bg-red-50 px-5 py-4 border-b border-red-100 flex items-start gap-3">
-              <div className="mt-0.5 flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="flex-1">
-                <h3 id="delete-subscription-title" className="text-lg font-bold text-gray-900">
-                  Supprimer l&apos;abonnement
-                </h3>
-                <p className="text-sm text-gray-600 mt-0.5">
-                  {subscriptionToDelete.type}
-                  {subscriptionToDelete.id_user
-                    ? ` — ${subscriptionToDelete.id_user.firstName} ${subscriptionToDelete.id_user.lastName}`
-                    : ""}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isDeletingSubscription) setSubscriptionToDelete(null);
-                }}
-                disabled={isDeletingSubscription}
-                className="rounded-lg p-1.5 text-gray-500 hover:bg-white/80 disabled:opacity-50"
-                aria-label="Fermer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="px-5 py-4 text-sm text-gray-700 space-y-2">
-              <p>
-                Voulez-vous vraiment <strong>supprimer définitivement</strong> cet abonnement ?
-              </p>
-              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-                Cette action est irréversible. L&apos;utilisateur concerné perdra immédiatement cet
-                abonnement.
-              </p>
-            </div>
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-4 border-t border-gray-100 bg-gray-50">
+      {subscriptionToDelete && (
+        <DashboardModal
+          open={mounted}
+          onClose={() => {
+            if (!isDeletingSubscription) setSubscriptionToDelete(null);
+          }}
+          title="Supprimer l&apos;abonnement"
+          subtitle={
+            <>
+              {subscriptionToDelete.type}
+              {subscriptionToDelete.id_user
+                ? ` — ${subscriptionToDelete.id_user.firstName} ${subscriptionToDelete.id_user.lastName}`
+                : ""}
+            </>
+          }
+          icon={<AlertTriangle className="h-5 w-5" />}
+          tone="admin"
+          size="sm"
+          disableClose={isDeletingSubscription}
+          footer={
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setSubscriptionToDelete(null)}
                 disabled={isDeletingSubscription}
-                className="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-medium hover:bg-gray-100 disabled:opacity-50"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-medium hover:bg-gray-100 disabled:opacity-50"
               >
                 Annuler
               </button>
@@ -3000,7 +2917,7 @@ export default function SubscriptionsPage() {
                 type="button"
                 onClick={() => void handleConfirmDeleteSubscription()}
                 disabled={isDeletingSubscription}
-                className="px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 inline-flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isDeletingSubscription ? (
                   <>
@@ -3015,9 +2932,18 @@ export default function SubscriptionsPage() {
                 )}
               </button>
             </div>
+          }
+        >
+          <div className="text-sm text-gray-700 space-y-2">
+            <p>
+              Voulez-vous vraiment <strong>supprimer définitivement</strong> cet abonnement ?
+            </p>
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+              Cette action est irréversible. L&apos;utilisateur concerné perdra immédiatement cet
+              abonnement.
+            </p>
           </div>
-        </div>,
-        document.body
+        </DashboardModal>
       )}
     </div>
   );

@@ -19,6 +19,7 @@ import {
 import {
   acceptCallHttp,
   fetchIceConfig,
+  fetchPendingIncomingCall,
   hangupCallHttp,
   inviteCallHttp,
   rejectCallHttp,
@@ -27,6 +28,7 @@ import {
   attachLocalTracks,
   createPeerConnection,
   getMediaStream,
+  hasLiveTrack,
   setTrackEnabled,
   stopMediaStream,
   type CallMedia,
@@ -108,6 +110,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const makingOfferRef = useRef(false);
   const handlingOfferRef = useRef(false);
+  const pcCreatingRef = useRef<Promise<RTCPeerConnection> | null>(null);
+  const mediaPreparingRef = useRef<Promise<MediaStream> | null>(null);
+  const acceptInFlightRef = useRef(false);
 
   phaseRef.current = phase;
   mediaRef.current = media;
@@ -132,10 +137,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
     pendingCandidatesRef.current = [];
     makingOfferRef.current = false;
     handlingOfferRef.current = false;
+    pcCreatingRef.current = null;
+    mediaPreparingRef.current = null;
   }, []);
 
   const notifyNativeCallEnded = useCallback(() => {
-    postMessageToNative({ type: "CALL_ENDED" });
+    postMessageToNative({
+      type: "CALL_ENDED",
+      callId: callIdRef.current || undefined,
+    });
   }, []);
 
   const notifyNativeIncoming = useCallback(
@@ -150,6 +160,82 @@ export function CallProvider({ children }: { children: ReactNode }) {
     },
     []
   );
+
+  /** Show an incoming call from a socket invite or the pending-call endpoint. */
+  const applyIncomingInvite = useCallback(
+    (payload: InvitePayload) => {
+      if (!payload?.callId) return;
+      const nextMedia: CallMedia = payload.media === "audio" ? "audio" : "video";
+
+      // Already hydrated (e.g. from native push) → only refresh the real peer info.
+      if (
+        phaseRef.current === "incoming" &&
+        callIdRef.current === payload.callId
+      ) {
+        mediaRef.current = nextMedia;
+        setMedia(nextMedia);
+        if (payload.caller) setPeer(payload.caller);
+        return;
+      }
+
+      if (phaseRef.current !== "idle") return;
+      isCallerRef.current = false;
+      callIdRef.current = payload.callId;
+      mediaRef.current = nextMedia;
+      phaseRef.current = "incoming";
+      setMedia(nextMedia);
+      setPeer(payload.caller);
+      setPhase("incoming");
+      setError(null);
+      notifyNativeIncoming({
+        callId: payload.callId,
+        media: nextMedia,
+        callerName: payload.caller?.name || "Correspondant",
+      });
+    },
+    [notifyNativeIncoming]
+  );
+
+  /**
+   * Native app woke from a push / notification tap: the socket `call:incoming`
+   * may never have arrived, so build the incoming state from the native payload.
+   */
+  const hydrateIncomingFromNative = useCallback(
+    (info: { callId?: string; media?: string; callerName?: string }) => {
+      const callId = typeof info.callId === "string" ? info.callId.trim() : "";
+      if (!callId) return;
+      if (phaseRef.current === "incoming" && callIdRef.current === callId) return;
+      if (phaseRef.current !== "idle" && phaseRef.current !== "incoming") return;
+
+      const nextMedia: CallMedia = info.media === "audio" ? "audio" : "video";
+      const callerName =
+        typeof info.callerName === "string" && info.callerName.trim()
+          ? info.callerName.trim()
+          : "Correspondant";
+
+      isCallerRef.current = false;
+      callIdRef.current = callId;
+      mediaRef.current = nextMedia;
+      phaseRef.current = "incoming";
+      setMedia(nextMedia);
+      setPeer({
+        id: "",
+        name: callerName,
+        role: sessionRole === "client" ? "supplier" : "client",
+      });
+      setPhase("incoming");
+      setError(null);
+    },
+    [sessionRole]
+  );
+
+  /** Ask the server whether a call is still ringing for us (missed socket event). */
+  const syncPendingIncoming = useCallback(async () => {
+    if (phaseRef.current !== "idle" && phaseRef.current !== "incoming") return;
+    const invite = await fetchPendingIncomingCall();
+    if (!invite) return;
+    applyIncomingInvite(invite);
+  }, [applyIncomingInvite]);
 
   const resetCallState = useCallback(
     (message?: string) => {
@@ -183,57 +269,84 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const ensurePeerConnection = useCallback(
     async (activeCallId: string) => {
       if (pcRef.current) return pcRef.current;
-      const ice = await fetchIceConfig();
-      const pc = createPeerConnection(ice, {
-        onIceCandidate: (candidate) => {
-          void waitForRealtime(5000).then((ok) => {
-            if (!ok) return;
-            emitRealtime("call:ice", {
-              callId: activeCallId,
-              candidate: candidate.toJSON(),
+      // Mutex: concurrent callers share one in-flight creation (no double PC).
+      if (pcCreatingRef.current) return pcCreatingRef.current;
+
+      const creating = (async () => {
+        const ice = await fetchIceConfig();
+        const pc = createPeerConnection(ice, {
+          onIceCandidate: (candidate) => {
+            void waitForRealtime(5000).then((ok) => {
+              if (!ok) return;
+              emitRealtime("call:ice", {
+                callId: activeCallId,
+                candidate: candidate.toJSON(),
+              });
             });
-          });
-        },
-        onTrack: (stream) => {
-          setRemoteStream(stream);
-        },
-        onConnectionStateChange: (state) => {
-          if (state === "connected") {
-            phaseRef.current = "connected";
-            setPhase("connected");
-          }
-          if (state === "failed" && callIdRef.current === activeCallId) {
-            emitRealtime("call:hangup", { callId: activeCallId });
-            void hangupCallHttp(activeCallId);
-            resetCallState("Connexion média interrompue");
-          }
-        },
-      });
-      pcRef.current = pc;
-      return pc;
+          },
+          onTrack: (stream) => {
+            setRemoteStream(stream);
+          },
+          onConnectionStateChange: (state) => {
+            if (state === "connected") {
+              phaseRef.current = "connected";
+              setPhase("connected");
+            }
+            if (state === "failed" && callIdRef.current === activeCallId) {
+              emitRealtime("call:hangup", { callId: activeCallId });
+              void hangupCallHttp(activeCallId);
+              resetCallState("Connexion média interrompue");
+            }
+          },
+        });
+        pcRef.current = pc;
+        return pc;
+      })();
+      pcCreatingRef.current = creating;
+      try {
+        return await creating;
+      } finally {
+        if (pcCreatingRef.current === creating) pcCreatingRef.current = null;
+      }
     },
     [resetCallState]
   );
 
+  /**
+   * Returns the call's local stream. A stream that still has a live audio
+   * track is always reused (never stopped/restarted mid-call): audio-only is
+   * fine for video calls. Concurrent callers share one in-flight acquisition.
+   */
   const prepareLocalMedia = useCallback(async (callMedia: CallMedia) => {
-    if (localRef.current) {
-      const hasAudio = localRef.current.getAudioTracks().length > 0;
-      const hasVideo = localRef.current.getVideoTracks().length > 0;
-      if (hasAudio && (callMedia === "audio" || hasVideo)) {
-        setLocalStream(localRef.current);
-        return localRef.current;
+    const current = localRef.current;
+    if (current && hasLiveTrack(current, "audio")) {
+      setLocalStream(current);
+      if (callMedia !== "video" || !hasLiveTrack(current, "video")) {
+        setCameraOff(true);
       }
-      stopMediaStream(localRef.current);
-      localRef.current = null;
+      return current;
     }
-    const stream = await getMediaStream(callMedia);
-    for (const track of stream.getAudioTracks()) track.enabled = true;
-    localRef.current = stream;
-    setLocalStream(stream);
-    setCameraOff(
-      callMedia !== "video" || stream.getVideoTracks().length === 0
-    );
-    return stream;
+
+    if (mediaPreparingRef.current) return mediaPreparingRef.current;
+
+    const preparing = (async () => {
+      // Only a dead stream (no live audio) reaches this point.
+      if (current) stopMediaStream(current);
+      const stream = await getMediaStream(callMedia);
+      for (const track of stream.getAudioTracks()) track.enabled = true;
+      localRef.current = stream;
+      setLocalStream(stream);
+      setCameraOff(callMedia !== "video" || !hasLiveTrack(stream, "video"));
+      return stream;
+    })();
+    mediaPreparingRef.current = preparing;
+    try {
+      return await preparing;
+    } finally {
+      if (mediaPreparingRef.current === preparing) {
+        mediaPreparingRef.current = null;
+      }
+    }
   }, []);
 
   const startAsCaller = useCallback(
@@ -245,9 +358,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         setPhase("connecting");
         const stream = await prepareLocalMedia(callMedia);
         const pc = await ensurePeerConnection(activeCallId);
-        if (pc.getSenders().length === 0) {
-          attachLocalTracks(pc, stream);
-        }
+        attachLocalTracks(pc, stream);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         const ready = await waitForRealtime(8000);
@@ -343,15 +454,20 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const acceptCall = useCallback(async () => {
     if (phaseRef.current !== "incoming" || !callIdRef.current) return;
+    if (acceptInFlightRef.current) return;
+    acceptInFlightRef.current = true;
     setError(null);
 
-    const socketReady = await waitForRealtime(15000);
-    if (!socketReady) {
-      setError("Connexion temps réel indisponible. Réessayez.");
-      return;
-    }
-
     try {
+      const socketReady = await waitForRealtime(15000);
+      if (!socketReady) {
+        setError("Connexion temps réel indisponible. Réessayez.");
+        return;
+      }
+
+      const activeCallId = callIdRef.current;
+      if (!activeCallId) return;
+
       let stream: MediaStream;
       try {
         stream = await prepareLocalMedia(mediaRef.current);
@@ -365,7 +481,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      const result = await acceptCallHttp(callIdRef.current);
+      // Attach live tracks before accepting so the PC never negotiates
+      // without the callee's microphone.
+      const pcBefore = await ensurePeerConnection(activeCallId);
+      attachLocalTracks(pcBefore, stream);
+
+      const result = await acceptCallHttp(activeCallId);
 
       if (!result.success) {
         stopMediaStream(stream);
@@ -379,10 +500,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setPhase("connecting");
       // Dismiss native full-screen incoming UI if it was showing.
       notifyNativeCallEnded();
-      const pc = await ensurePeerConnection(callIdRef.current);
-      if (pc.getSenders().length === 0) {
-        attachLocalTracks(pc, stream);
-      }
+      const pc = await ensurePeerConnection(activeCallId);
+      const latest = localRef.current ?? stream;
+      attachLocalTracks(pc, latest);
     } catch (err) {
       const message =
         err instanceof DOMException && err.name === "NotAllowedError"
@@ -394,6 +514,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
         void hangupCallHttp(callId);
       }
       resetCallState(message);
+    } finally {
+      acceptInFlightRef.current = false;
     }
   }, [
     ensurePeerConnection,
@@ -501,22 +623,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     return subscribeRealtime({
       "call:incoming": (raw) => {
-        const payload = raw as InvitePayload;
-        if (!payload?.callId) return;
-        if (phaseRef.current !== "idle") return;
-        isCallerRef.current = false;
-        callIdRef.current = payload.callId;
-        mediaRef.current = payload.media === "audio" ? "audio" : "video";
-        phaseRef.current = "incoming";
-        setMedia(mediaRef.current);
-        setPeer(payload.caller);
-        setPhase("incoming");
-        setError(null);
-        notifyNativeIncoming({
-          callId: payload.callId,
-          media: mediaRef.current,
-          callerName: payload.caller?.name || "Correspondant",
-        });
+        applyIncomingInvite(raw as InvitePayload);
       },
       "call:ringing": (raw) => {
         const payload = raw as InvitePayload;
@@ -564,16 +671,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
           try {
             const stream = await prepareLocalMedia(mediaRef.current);
             const pc = await ensurePeerConnection(payload.callId);
-            if (pc.getSenders().length === 0) {
-              attachLocalTracks(pc, stream);
-            }
-            if (pc.signalingState !== "stable" && pc.signalingState !== "have-local-offer") {
-              // already negotiating
-            }
+            attachLocalTracks(pc, stream);
             await pc.setRemoteDescription(payload.sdp);
             await flushCandidates(pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
+            // Re-bind after answer so any concurrent accept path cannot leave a dead sender.
+            if (localRef.current) attachLocalTracks(pc, localRef.current);
             await waitForRealtime(5000);
             emitRealtime("call:answer", {
               callId: payload.callId,
@@ -668,15 +772,20 @@ export function CallProvider({ children }: { children: ReactNode }) {
                     : undefined;
         resetCallState(message);
       },
+    },
+    // After a socket reconnect, pick up a call we may have missed while offline.
+    () => {
+      void syncPendingIncoming();
     });
   }, [
+    applyIncomingInvite,
     enabled,
     ensurePeerConnection,
     flushCandidates,
-    notifyNativeIncoming,
     prepareLocalMedia,
     resetCallState,
     startAsCaller,
+    syncPendingIncoming,
   ]);
 
   // Native app Accept / Reject from the system-style incoming call screen.
@@ -692,12 +801,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
         const raw = messageEvent.data;
         const message = typeof raw === "string" ? JSON.parse(raw) : raw;
         if (!message || typeof message !== "object") return;
-        if (message.type === "NATIVE_CALL_ACCEPT") {
-          if (phaseRef.current === "incoming") void acceptCall();
-          return;
-        }
-        if (message.type === "NATIVE_CALL_REJECT") {
-          if (phaseRef.current === "incoming") rejectCall();
+        if (
+          message.type === "NATIVE_CALL_ACCEPT" ||
+          message.type === "NATIVE_CALL_REJECT" ||
+          message.type === "NATIVE_CALL_RINGING"
+        ) {
+          // Socket `call:incoming` may never have arrived (app was asleep / killed).
+          hydrateIncomingFromNative({
+            callId: message.callId,
+            media: message.media,
+            callerName: message.callerName,
+          });
+          if (message.type === "NATIVE_CALL_ACCEPT") {
+            if (phaseRef.current === "incoming") void acceptCall();
+          } else if (message.type === "NATIVE_CALL_REJECT") {
+            if (phaseRef.current === "incoming") rejectCall();
+          }
           return;
         }
       } catch {
@@ -707,11 +826,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener("message", onMessage);
     document.addEventListener("message", onMessage as EventListener);
+    // Cold start from a push: ask the server whether a call is still ringing.
+    void syncPendingIncoming();
     return () => {
       window.removeEventListener("message", onMessage);
       document.removeEventListener("message", onMessage as EventListener);
     };
-  }, [acceptCall, enabled, rejectCall]);
+  }, [
+    acceptCall,
+    enabled,
+    hydrateIncomingFromNative,
+    rejectCall,
+    syncPendingIncoming,
+  ]);
 
   useEffect(() => () => cleanupMedia(), [cleanupMedia]);
 

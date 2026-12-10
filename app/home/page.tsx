@@ -1053,6 +1053,8 @@ export default function HomePage() {
         </div>
       </section>
 
+      <OurSponsorsMarquee />
+
       {/* Categories Section */}
       <section id="categories" className="py-8 sm:py-16 md:py-20 bg-white">
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-7xl">
@@ -1774,8 +1776,6 @@ export default function HomePage() {
         </div>
       </section>
       )}
-
-      <OurSponsorsMarquee />
 
       {/* Footer — desktop/tablet only; phones and the app use the header menu and bottom tab bar */}
       <footer id="contact" className="hidden md:block bg-gray-900 text-white py-8 sm:py-12 md:py-16">

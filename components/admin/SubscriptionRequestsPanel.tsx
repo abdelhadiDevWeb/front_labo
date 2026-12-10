@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   CheckCircle,
   Eye,
@@ -12,7 +11,6 @@ import {
   Phone,
   TrendingUp,
   UserPlus,
-  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -26,6 +24,7 @@ import {
 import { getMediaUrl } from "@/lib/media-url";
 import { formatPlanDuration } from "@/components/subscription/PlanFeatures";
 import { isLiveSupplierRole, isServicesSupplierRole } from "@/lib/user-roles";
+import DashboardModal from "@/components/DashboardModal";
 
 interface SubscriptionRequestsPanelProps {
   /** Called after an approval/rejection so the page can reload users & subscriptions. */
@@ -224,7 +223,6 @@ export default function SubscriptionRequestsPanel({
     );
   };
 
-  const modalRoot = typeof document !== "undefined" ? document.body : null;
   const planChanged =
     Boolean(confirmApprove && selectedApprovePlan) &&
     selectedApprovePlan!.name.trim().toLowerCase() !==
@@ -397,30 +395,60 @@ export default function SubscriptionRequestsPanel({
         </div>
       )}
 
-      {modalRoot &&
-        confirmApprove &&
-        createPortal(
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/60" onClick={() => !busyId && setConfirmApprove(null)} />
-            <div className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
-              <h3 className="text-lg font-bold text-gray-900 mb-2">Valider la demande</h3>
-              <p className="text-sm text-gray-600 mb-4">
-                Plan demandé : <strong>« {confirmApprove.typeName} »</strong>. Vous pouvez activer
-                ce plan ou en choisir un autre (y compris les plans privés).
-              </p>
+      <DashboardModal
+        open={Boolean(confirmApprove)}
+        onClose={() => {
+          if (!busyId) setConfirmApprove(null);
+        }}
+        disableClose={Boolean(busyId)}
+        tone="admin"
+        size="md"
+        icon={<CheckCircle className="h-5 w-5" />}
+        title="Valider la demande"
+        footer={
+          confirmApprove ? (
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setConfirmApprove(null)}
+                disabled={!!busyId}
+                className="w-full sm:w-auto px-4 py-2.5 text-sm font-semibold rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => void approve(confirmApprove)}
+                disabled={!!busyId || !approveTypeId}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-xl bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
+              >
+                {busyId ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                Valider
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {confirmApprove ? (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600 sm:text-base">
+              Plan demandé : <strong>« {confirmApprove.typeName} »</strong>. Vous pouvez activer
+              ce plan ou en choisir un autre (y compris les plans privés).
+            </p>
 
+            <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">
                 Abonnement à activer
               </label>
               {approvePlans.length === 0 ? (
-                <p className="text-sm text-red-600 mb-4">
+                <p className="text-sm text-red-600">
                   Aucun plan disponible pour le rôle de cet utilisateur.
                 </p>
               ) : (
                 <select
                   value={approveTypeId}
                   onChange={(e) => setApproveTypeId(e.target.value)}
-                  className="w-full mb-3 px-3 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-green-500 focus:border-transparent bg-white"
+                  className="w-full px-3 py-3 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
                 >
                   {approvePlans.map((plan) => (
                     <option key={plan.id} value={plan.id}>
@@ -430,122 +458,100 @@ export default function SubscriptionRequestsPanel({
                   ))}
                 </select>
               )}
+            </div>
 
-              {selectedApprovePlan && (
-                <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 space-y-1">
+            {selectedApprovePlan && (
+              <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 space-y-1 sm:text-sm">
+                <p>
+                  Durée : <strong>{formatPlanDuration(selectedApprovePlan.time)}</strong> — Prix :{" "}
+                  <strong>{selectedApprovePlan.price.toLocaleString("fr-DZ")} DZD</strong>
+                </p>
+                {selectedApprovePlan.max_products != null && (
                   <p>
-                    Durée : <strong>{formatPlanDuration(selectedApprovePlan.time)}</strong> — Prix :{" "}
-                    <strong>{selectedApprovePlan.price.toLocaleString("fr-DZ")} DZD</strong>
+                    Annonces max : <strong>{selectedApprovePlan.max_products}</strong>
                   </p>
-                  {selectedApprovePlan.max_products != null && (
-                    <p>
-                      Annonces max : <strong>{selectedApprovePlan.max_products}</strong>
-                    </p>
-                  )}
-                  {planChanged && (
-                    <p className="text-amber-800 font-medium">
-                      Le plan demandé sera remplacé par « {selectedApprovePlan.name} ».
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <p className="text-sm text-gray-600 mb-6">
-                {confirmApprove.is_upgrade
-                  ? "L'abonnement actuel sera arrêté et le plan choisi démarrera aujourd'hui."
-                  : "Le plan choisi sera activé aujourd'hui."}{" "}
-                Vérifiez que le paiement a bien été reçu.
-              </p>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmApprove(null)}
-                  disabled={!!busyId}
-                  className="px-4 py-2 text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void approve(confirmApprove)}
-                  disabled={!!busyId || !approveTypeId}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
-                >
-                  {busyId ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                  Valider
-                </button>
+                )}
+                {planChanged && (
+                  <p className="text-amber-800 font-medium">
+                    Le plan demandé sera remplacé par « {selectedApprovePlan.name} ».
+                  </p>
+                )}
               </div>
-            </div>
-          </div>,
-          modalRoot
-        )}
+            )}
 
-      {modalRoot &&
-        rejecting &&
-        createPortal(
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/60" onClick={() => !busyId && setRejecting(null)} />
-            <div className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
-              <h3 className="text-lg font-bold text-gray-900 mb-2">Refuser la demande ?</h3>
-              <p className="text-sm text-gray-600 mb-4">
-                L&apos;utilisateur recevra une notification avec le motif.
-              </p>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                maxLength={500}
-                rows={3}
-                placeholder="Motif (optionnel), ex : reçu illisible, montant incorrect..."
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none"
-              />
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRejecting(null)}
-                  disabled={!!busyId}
-                  className="px-4 py-2 text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void reject()}
-                  disabled={!!busyId}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
-                >
-                  {busyId ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
-                  Refuser
-                </button>
-              </div>
-            </div>
-          </div>,
-          modalRoot
-        )}
+            <p className="text-sm text-gray-600">
+              {confirmApprove.is_upgrade
+                ? "L'abonnement actuel sera arrêté et le plan choisi démarrera aujourd'hui."
+                : "Le plan choisi sera activé aujourd'hui."}{" "}
+              Vérifiez que le paiement a bien été reçu.
+            </p>
+          </div>
+        ) : null}
+      </DashboardModal>
 
-      {modalRoot &&
-        receiptPreview &&
-        createPortal(
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/80" onClick={() => setReceiptPreview(null)} />
-            <div className="relative max-w-3xl w-full">
-              <button
-                type="button"
-                onClick={() => setReceiptPreview(null)}
-                className="absolute -top-3 -right-3 z-10 p-2 rounded-full bg-white shadow-lg hover:bg-gray-100"
-                aria-label="Fermer"
-              >
-                <X className="w-5 h-5 text-gray-700" />
-              </button>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={receiptPreview.url}
-                alt="Reçu de paiement"
-                className="w-full max-h-[85vh] object-contain rounded-xl bg-white"
-              />
-            </div>
-          </div>,
-          modalRoot
-        )}
+      <DashboardModal
+        open={Boolean(rejecting)}
+        onClose={() => {
+          if (!busyId) setRejecting(null);
+        }}
+        disableClose={Boolean(busyId)}
+        tone="admin"
+        size="sm"
+        icon={<XCircle className="h-5 w-5" />}
+        title="Refuser la demande ?"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setRejecting(null)}
+              disabled={!!busyId}
+              className="w-full sm:w-auto px-4 py-2.5 text-sm font-semibold rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              onClick={() => void reject()}
+              disabled={!!busyId}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-xl bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {busyId ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
+              Refuser
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-gray-600 mb-4">
+          L&apos;utilisateur recevra une notification avec le motif.
+        </p>
+        <textarea
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          maxLength={500}
+          rows={4}
+          placeholder="Motif (optionnel), ex : reçu illisible, montant incorrect..."
+          className="w-full px-3 py-3 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none"
+        />
+      </DashboardModal>
+
+      <DashboardModal
+        open={Boolean(receiptPreview)}
+        onClose={() => setReceiptPreview(null)}
+        tone="neutral"
+        size="lg"
+        icon={<Eye className="h-5 w-5" />}
+        title="Reçu de paiement"
+        bodyClassName="!p-2 sm:!p-3 bg-slate-950/5"
+      >
+        {receiptPreview ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={receiptPreview.url}
+            alt="Reçu de paiement"
+            className="w-full max-h-[70vh] object-contain rounded-xl bg-white"
+          />
+        ) : null}
+      </DashboardModal>
     </div>
   );
 }

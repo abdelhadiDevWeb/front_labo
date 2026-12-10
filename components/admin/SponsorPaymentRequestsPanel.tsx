@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   CheckCircle,
   Crown,
@@ -9,9 +8,9 @@ import {
   Inbox,
   Loader2,
   Phone,
-  X,
   XCircle,
 } from "lucide-react";
+import DashboardModal from "@/components/DashboardModal";
 import {
   approveSponsorPaymentRequest,
   getSponsorPaymentRequests,
@@ -109,8 +108,6 @@ export default function SponsorPaymentRequestsPanel({
       setError(result.message || "Refus impossible");
     }
   };
-
-  const modalRoot = typeof document !== "undefined" ? document.body : null;
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-6">
@@ -279,117 +276,100 @@ export default function SponsorPaymentRequestsPanel({
         </div>
       )}
 
-      {modalRoot &&
-        confirmApprove &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-3 mb-4">
-                <div>
-                  <h4 className="text-lg font-bold text-gray-900">Confirmer le paiement</h4>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Le paiement main à main a été reçu ? La publicité VIP sera activée
-                    immédiatement.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setConfirmApprove(null)}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <p className="text-sm text-gray-700 mb-5">
-                <strong>{confirmApprove.product?.name || itemTypeLabel(confirmApprove.itemType)}</strong>{" "}
-                — {confirmApprove.price.toLocaleString("fr-FR")} DA
-              </p>
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirmApprove(null)}
-                  className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === confirmApprove.id}
-                  onClick={() => void approve(confirmApprove)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
-                >
-                  {busyId === confirmApprove.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <CheckCircle className="w-4 h-4" />
-                  )}
-                  Activer la publicité
-                </button>
-              </div>
+      {confirmApprove && (
+        <DashboardModal
+          open
+          onClose={() => setConfirmApprove(null)}
+          title="Confirmer le paiement"
+          subtitle="Le paiement main à main a été reçu ? La publicité VIP sera activée immédiatement."
+          icon={<HandCoins className="h-5 w-5" />}
+          tone="admin"
+          size="sm"
+          disableClose={busyId === confirmApprove.id}
+          footer={
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setConfirmApprove(null)}
+                disabled={busyId === confirmApprove.id}
+                className="w-full flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={busyId === confirmApprove.id}
+                onClick={() => void approve(confirmApprove)}
+                className="w-full flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+              >
+                {busyId === confirmApprove.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle className="w-4 h-4" />
+                )}
+                Activer la publicité
+              </button>
             </div>
-          </div>,
-          modalRoot
-        )}
+          }
+        >
+          <p className="text-sm text-gray-700">
+            <strong>{confirmApprove.product?.name || itemTypeLabel(confirmApprove.itemType)}</strong>{" "}
+            — {confirmApprove.price.toLocaleString("fr-FR")} DA
+          </p>
+        </DashboardModal>
+      )}
 
-      {modalRoot &&
-        rejecting &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-              <div className="flex items-start justify-between gap-3 mb-4">
-                <div>
-                  <h4 className="text-lg font-bold text-gray-900">Refuser la demande</h4>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Le fournisseur sera notifié. Motif optionnel.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRejecting(null);
-                    setRejectReason("");
-                  }}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                rows={3}
-                placeholder="Motif du refus (optionnel)"
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-red-500"
-              />
-              <div className="mt-4 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRejecting(null);
-                    setRejectReason("");
-                  }}
-                  className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === rejecting.id}
-                  onClick={() => void reject()}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                >
-                  {busyId === rejecting.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <XCircle className="w-4 h-4" />
-                  )}
-                  Refuser
-                </button>
-              </div>
+      {rejecting && (
+        <DashboardModal
+          open
+          onClose={() => {
+            setRejecting(null);
+            setRejectReason("");
+          }}
+          title="Refuser la demande"
+          subtitle="Le fournisseur sera notifié. Motif optionnel."
+          icon={<XCircle className="h-5 w-5" />}
+          tone="admin"
+          size="sm"
+          disableClose={busyId === rejecting.id}
+          footer={
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejecting(null);
+                  setRejectReason("");
+                }}
+                disabled={busyId === rejecting.id}
+                className="w-full flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={busyId === rejecting.id}
+                onClick={() => void reject()}
+                className="w-full flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {busyId === rejecting.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <XCircle className="w-4 h-4" />
+                )}
+                Refuser
+              </button>
             </div>
-          </div>,
-          modalRoot
-        )}
+          }
+        >
+          <textarea
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            rows={3}
+            placeholder="Motif du refus (optionnel)"
+            className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-red-500"
+          />
+        </DashboardModal>
+      )}
     </div>
   );
 }

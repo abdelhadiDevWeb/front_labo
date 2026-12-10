@@ -91,6 +91,25 @@ export const fetchIceConfig = async (): Promise<IceConfig> => {
   }
 };
 
+/** Ringing call for the current user as callee (e.g. after waking from a push). */
+export const fetchPendingIncomingCall = async (): Promise<CallInviteDto | null> => {
+  try {
+    const response = await apiFetch(`${getApiUrl()}/calls/pending`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const result = (await response
+      .json()
+      .catch(() => ({}))) as CallApiResult<CallInviteDto | null>;
+    if (!result.success || !result.data?.callId) return null;
+    return result.data;
+  } catch {
+    return null;
+  }
+};
+
 export const inviteCallHttp = (calleeId: string, media: "audio" | "video") =>
   postCall<CallInviteDto>("/calls/invite", { calleeId, media });
 

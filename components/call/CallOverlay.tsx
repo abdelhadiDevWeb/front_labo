@@ -9,7 +9,6 @@ import {
   PhoneOff,
   Video,
   VideoOff,
-  X,
 } from "lucide-react";
 import { useCall } from "@/contexts/CallContext";
 import { playMediaElement } from "@/lib/webrtc";
@@ -23,7 +22,7 @@ const phaseLabel = (phase: string, peerName: string) => {
     case "connecting":
       return "Connexion…";
     case "connected":
-      return peerName;
+      return "En appel";
     default:
       return "";
   }
@@ -101,10 +100,6 @@ export default function CallOverlay() {
     phase === "outgoing" ||
     phase === "connecting" ||
     phase === "connected";
-  const accent =
-    peer?.role === "supplier"
-      ? "from-green-700 to-emerald-800"
-      : "from-blue-600 to-cyan-600";
 
   useCallRingtone(ringing);
 
@@ -158,7 +153,7 @@ export default function CallOverlay() {
       <button
         type="button"
         onClick={clearError}
-        className="fixed bottom-24 left-1/2 z-[2147483000] w-[min(92vw,24rem)] -translate-x-1/2 rounded-2xl border border-red-200 bg-white px-4 py-3 text-left text-sm text-red-700 shadow-2xl"
+        className="fixed bottom-24 left-1/2 z-[2147483000] w-[min(92vw,22rem)] -translate-x-1/2 rounded-2xl border border-red-200/80 bg-white px-4 py-3 text-left text-sm text-red-700 shadow-xl"
       >
         {error}
       </button>,
@@ -167,24 +162,165 @@ export default function CallOverlay() {
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[2147483000] flex items-end justify-center bg-slate-950/55 p-3 sm:items-center sm:p-6">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Appel"
-        className="relative flex max-h-[min(92dvh,880px)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl pointer-events-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="relative z-20 flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold sm:text-base">
-              {phaseLabel(phase, peerName)}
-            </p>
-            <p className="text-xs text-slate-500">
-              {media === "video" ? "Appel vidéo" : "Appel audio"} · Dz Labmarket
-            </p>
+    <div
+      className="fixed inset-0 z-[2147483000] flex flex-col bg-zinc-950 text-white"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Appel"
+    >
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {showVideo ? (
+          <div className="absolute inset-0 bg-zinc-900">
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`h-full w-full object-cover ${
+                remoteStream ? "opacity-100" : "opacity-0"
+              }`}
+            />
+            {!remoteStream && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-zinc-800 text-3xl font-medium text-zinc-100 ring-1 ring-white/10">
+                  {peerName.slice(0, 1).toUpperCase()}
+                </div>
+                <p className="text-sm text-zinc-400">
+                  {phase === "incoming"
+                    ? "Appel entrant…"
+                    : phase === "outgoing"
+                      ? "Sonnerie…"
+                      : "Connexion…"}
+                </p>
+              </div>
+            )}
+            {localStream && !cameraOff && (
+              <video
+                ref={localVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="pointer-events-none absolute bottom-28 right-4 h-28 w-20 rounded-xl object-cover ring-1 ring-white/20 sm:bottom-32 sm:h-36 sm:w-28"
+              />
+            )}
           </div>
-          {phase !== "incoming" && (
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-zinc-950">
+            <div className="flex h-28 w-28 items-center justify-center rounded-full bg-zinc-800 text-4xl font-medium text-zinc-100 ring-1 ring-white/10">
+              {peerName.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="space-y-1 text-center px-6">
+              <p className="text-xl font-medium tracking-tight text-white">
+                {peerName}
+              </p>
+              <p className="text-sm text-zinc-400">
+                {phaseLabel(phase, peerName)}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Critical: remote sound always plays here (video element stays muted). */}
+        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
+        <div className="relative z-10 flex items-start justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
+          <div className="min-w-0">
+            {showVideo && (
+              <>
+                <p className="truncate text-base font-medium text-white drop-shadow">
+                  {peerName}
+                </p>
+                <p className="text-xs text-white/70">
+                  {phaseLabel(phase, peerName)} ·{" "}
+                  {media === "video" ? "Vidéo" : "Audio"}
+                </p>
+              </>
+            )}
+            {!showVideo && (
+              <p className="text-xs text-zinc-500">Appel audio</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="relative z-20 flex flex-col items-center gap-4 bg-gradient-to-t from-black/80 via-black/50 to-transparent px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
+        {error && (
+          <p className="w-full max-w-md rounded-xl border border-red-400/30 bg-red-950/70 px-3 py-2 text-center text-sm text-red-100">
+            {error}
+          </p>
+        )}
+
+        {phase === "incoming" ? (
+          <div className="flex items-center gap-10">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                rejectCall();
+              }}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-400"
+              aria-label="Refuser"
+            >
+              <PhoneOff className="h-7 w-7" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void acceptCall();
+              }}
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500 text-white transition hover:bg-emerald-400"
+              aria-label="Accepter"
+            >
+              <Phone className="h-7 w-7" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-4 sm:gap-6">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleMute();
+              }}
+              disabled={!inCall}
+              className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                muted
+                  ? "bg-white text-zinc-900"
+                  : "bg-white/15 text-white hover:bg-white/25"
+              }`}
+              aria-label={muted ? "Activer le micro" : "Couper le micro"}
+            >
+              {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            </button>
+
+            {media === "video" && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toggleCamera();
+                }}
+                disabled={!inCall}
+                className={`flex h-12 w-12 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                  cameraOff
+                    ? "bg-white text-zinc-900"
+                    : "bg-white/15 text-white hover:bg-white/25"
+                }`}
+                aria-label={cameraOff ? "Activer la caméra" : "Couper la caméra"}
+              >
+                {cameraOff ? (
+                  <VideoOff className="h-5 w-5" />
+                ) : (
+                  <Video className="h-5 w-5" />
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={(e) => {
@@ -192,171 +328,13 @@ export default function CallOverlay() {
                 e.stopPropagation();
                 hangup();
               }}
-              className="rounded-full p-2.5 text-slate-500 hover:bg-slate-100"
-              aria-label="Fermer"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white transition hover:bg-red-400"
+              aria-label="Raccrocher"
             >
-              <X className="h-5 w-5" />
+              <PhoneOff className="h-6 w-6" />
             </button>
-          )}
-        </div>
-
-        <div className="relative z-10 min-h-[240px] flex-1 bg-slate-100 sm:min-h-[340px]">
-          {showVideo ? (
-            <>
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`h-full w-full object-cover ${
-                  remoteStream ? "opacity-100" : "opacity-0"
-                }`}
-              />
-              {!remoteStream && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-slate-50 to-slate-200">
-                  <div
-                    className={`relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br ${accent} text-3xl font-bold text-white shadow-lg`}
-                  >
-                    {peerName.slice(0, 1).toUpperCase()}
-                    {(phase === "outgoing" || phase === "incoming") && (
-                      <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/25" />
-                    )}
-                  </div>
-                  <p className="text-sm text-slate-600">
-                    {phase === "incoming"
-                      ? "Appel entrant…"
-                      : phase === "outgoing"
-                        ? "Sonnerie…"
-                        : "Établissement de la connexion…"}
-                  </p>
-                </div>
-              )}
-              {localStream && !cameraOff && (
-                <video
-                  ref={localVideoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="pointer-events-none absolute bottom-4 right-4 h-28 w-20 rounded-2xl border-2 border-white object-cover shadow-xl sm:h-36 sm:w-28"
-                />
-              )}
-            </>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-5 bg-gradient-to-b from-slate-50 to-slate-200">
-              <div
-                className={`relative flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br ${accent} text-4xl font-bold text-white shadow-lg`}
-              >
-                {peerName.slice(0, 1).toUpperCase()}
-                {(phase === "outgoing" || phase === "incoming") && (
-                  <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/25" />
-                )}
-              </div>
-              <p className="text-lg font-semibold text-slate-900">{peerName}</p>
-              <p className="text-sm text-slate-500">{phaseLabel(phase, peerName)}</p>
-            </div>
-          )}
-          {/* Critical: remote sound always plays here (video element stays muted). */}
-          <audio
-            ref={remoteAudioRef}
-            autoPlay
-            playsInline
-            className="hidden"
-          />
-        </div>
-
-        <div className="relative z-30 flex flex-col items-center gap-4 border-t border-slate-100 bg-white px-4 py-5 sm:px-6">
-          {error && (
-            <p className="w-full rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-center text-sm text-red-700">
-              {error}
-            </p>
-          )}
-
-          {phase === "incoming" ? (
-            <div className="flex items-center gap-6">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  rejectCall();
-                }}
-                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition hover:bg-red-500"
-                aria-label="Refuser"
-              >
-                <PhoneOff className="h-6 w-6" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void acceptCall();
-                }}
-                className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg transition hover:bg-emerald-400"
-                aria-label="Accepter"
-              >
-                <Phone className="h-7 w-7" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 sm:gap-5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  toggleMute();
-                }}
-                disabled={!inCall}
-                className={`flex h-12 w-12 items-center justify-center rounded-full border transition disabled:opacity-40 ${
-                  muted
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                }`}
-                aria-label={muted ? "Activer le micro" : "Couper le micro"}
-              >
-                {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-              </button>
-
-              {media === "video" && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggleCamera();
-                  }}
-                  disabled={!inCall}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition disabled:opacity-40 ${
-                    cameraOff
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                  }`}
-                  aria-label={cameraOff ? "Activer la caméra" : "Couper la caméra"}
-                >
-                  {cameraOff ? (
-                    <VideoOff className="h-5 w-5" />
-                  ) : (
-                    <Video className="h-5 w-5" />
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  hangup();
-                }}
-                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition hover:bg-red-500"
-                aria-label="Raccrocher"
-              >
-                <PhoneOff className="h-6 w-6" />
-              </button>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>,
     document.body
