@@ -30,7 +30,7 @@ import {
   Video,
   ClipboardList,
 } from "lucide-react";
-import { getSessionRole, getProfile, ClientData, NotificationData, createProblem, apiFetch, SupportMentionUser } from "@/lib/api";
+import { getSessionRole, getProfile, getMyListingQuota, ClientData, NotificationData, createProblem, apiFetch, SupportMentionUser } from "@/lib/api";
 import SupportMentionTextarea from "@/components/SupportMentionTextarea";
 import { performLogout } from "@/lib/perform-logout";
 import { setupNativeFcmBridge } from "@/lib/fcm-bridge";
@@ -48,6 +48,7 @@ import SupplierChangePlanButton from "@/components/supplier/SupplierChangePlanBu
 import {
   isFullSupplierRole,
   isLiveSupplierRole,
+  isServicesSupplierRole,
   isSouAdminSupplierRole,
   isSupplierFamilyRole,
 } from "@/lib/user-roles";
@@ -80,6 +81,18 @@ const liveSupplierMenuItems = [
   { icon: User, label: "Profil", href: "/dashboard-supplier/profile" },
 ];
 
+/** Services-only suppliers: catalog + sales, no live / product-oriented extras. */
+const servicesSupplierMenuItems = [
+  { icon: LayoutDashboard, label: "Tableau de bord", href: "/dashboard-supplier" },
+  { icon: Package, label: "Mes services", href: "/dashboard-supplier/products" },
+  { icon: Megaphone, label: "Publicité", href: "/dashboard-supplier/publicite" },
+  { icon: FileText, label: "Ajouter un service", href: "/dashboard-supplier/add-product" },
+  { icon: ShoppingCart, label: "Réserves", href: "/dashboard-supplier/orders" },
+  { icon: MessageCircle, label: "Messages", href: "/dashboard-supplier/messages" },
+  { icon: BarChart3, label: "Statistiques", href: "/dashboard-supplier/statistics" },
+  { icon: User, label: "Profil", href: "/dashboard-supplier/profile" },
+];
+
 
 const DETAIL_SECTIONS: Record<string, string> = {
   products: "Détail du produit",
@@ -108,6 +121,15 @@ const isLiveOnlyPathAllowed = (pathname: string): boolean => {
   if (pathname === "/dashboard-supplier/profile") return true;
   if (pathname.startsWith("/dashboard-supplier/live/")) return true;
   if (pathname.startsWith("/dashboard-supplier/profile/")) return true;
+  return false;
+};
+
+const isServicesOnlyPathBlocked = (pathname: string): boolean => {
+  if (pathname.startsWith("/dashboard-supplier/live")) return true;
+  if (pathname.startsWith("/dashboard-supplier/promotions")) return true;
+  if (pathname.startsWith("/dashboard-supplier/sell-by-group")) return true;
+  if (pathname.startsWith("/dashboard-supplier/pre-reservations")) return true;
+  if (pathname.startsWith("/dashboard-supplier/machines")) return true;
   return false;
 };
 
@@ -150,6 +172,7 @@ export default function SupplierDashboardLayout({
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSuccess, setSupportSuccess] = useState(false);
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
+  const [canSeeAllLabs, setCanSeeAllLabs] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -196,6 +219,15 @@ export default function SupplierDashboardLayout({
           // profile load failure is non-fatal
         }
 
+        try {
+          const quotaResult = await getMyListingQuota();
+          if (!cancelled) {
+            setCanSeeAllLabs(Boolean(quotaResult.success && quotaResult.data?.canSeeAllLabs));
+          }
+        } catch {
+          if (!cancelled) setCanSeeAllLabs(false);
+        }
+
         if (!cancelled) {
           await loadProfileImage();
           setIsLoadingUser(false);
@@ -232,6 +264,22 @@ export default function SupplierDashboardLayout({
     }
   }, [isAuthenticated, userRole, pathname, router]);
 
+  // Services-only suppliers cannot open live / product-only sections.
+  useEffect(() => {
+    if (!isAuthenticated || !isServicesSupplierRole(userRole)) return;
+    if (isServicesOnlyPathBlocked(pathname)) {
+      router.replace("/dashboard-supplier");
+    }
+  }, [isAuthenticated, userRole, pathname, router]);
+
+  // Clients directory requires plan.canSeeAllLabs.
+  useEffect(() => {
+    if (!isAuthenticated || isLoadingUser) return;
+    if (pathname.startsWith("/dashboard-supplier/clients") && !canSeeAllLabs) {
+      router.replace("/dashboard-supplier");
+    }
+  }, [isAuthenticated, isLoadingUser, pathname, canSeeAllLabs, router]);
+
   // Sou-admin cannot open statistics or profile.
   useEffect(() => {
     if (!isAuthenticated || !isSouAdminSupplierRole(userRole)) return;
@@ -245,11 +293,30 @@ export default function SupplierDashboardLayout({
     return { title, message, href };
   };
 
-  const activeMenuItems = isLiveSupplierRole(userRole)
-    ? liveSupplierMenuItems
-    : isSouAdminSupplierRole(userRole)
-      ? souAdminSupplierMenuItems
-      : fullSupplierMenuItems;
+  const withClientsMenu = (items: typeof fullSupplierMenuItems) => {
+    if (canSeeAllLabs) {
+      if (items.some((item) => item.href === "/dashboard-supplier/clients")) return items;
+      const insertAt = items.findIndex((item) => item.href === "/dashboard-supplier/messages");
+      const clientsItem = {
+        icon: Heart,
+        label: "Clients",
+        href: "/dashboard-supplier/clients",
+      };
+      if (insertAt < 0) return [...items, clientsItem];
+      return [...items.slice(0, insertAt), clientsItem, ...items.slice(insertAt)];
+    }
+    return items.filter((item) => item.href !== "/dashboard-supplier/clients");
+  };
+
+  const activeMenuItems = withClientsMenu(
+    isLiveSupplierRole(userRole)
+      ? liveSupplierMenuItems
+      : isServicesSupplierRole(userRole)
+        ? servicesSupplierMenuItems
+        : isSouAdminSupplierRole(userRole)
+          ? souAdminSupplierMenuItems
+          : fullSupplierMenuItems
+  );
 
   const {
     notifications,

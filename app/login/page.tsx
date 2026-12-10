@@ -88,7 +88,11 @@ export default function LoginPage() {
             go("/dashboard");
           } else if (userRole === "supplier_Onlylive") {
             go("/dashboard-supplier/live");
-          } else if (userRole === "supplier" || userRole === "sou-admin-supplier") {
+          } else if (
+            userRole === "supplier" ||
+            userRole === "supplier_services" ||
+            userRole === "sou-admin-supplier"
+          ) {
             go("/dashboard-supplier");
           } else {
             go("/home");
@@ -107,7 +111,9 @@ export default function LoginPage() {
       ) {
         const role = result.data?.role;
         const renewPath =
-          role === "supplier" || role === "supplier_Onlylive"
+          role === "supplier" ||
+          role === "supplier_Onlylive" ||
+          role === "supplier_services"
             ? "/supplier/choose-subscription"
             : "/client/choose-subscription";
         setSuccess("Abonnement expiré — redirection vers le choix du plan...");

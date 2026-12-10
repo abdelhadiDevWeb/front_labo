@@ -8,6 +8,14 @@ const audioConstraints: MediaTrackConstraints = {
   autoGainControl: true,
 };
 
+/** Keep encode cost low so laptop/WebView calls stay responsive. */
+const videoConstraints: MediaTrackConstraints = {
+  facingMode: "user",
+  width: { ideal: 640, max: 960 },
+  height: { ideal: 480, max: 720 },
+  frameRate: { ideal: 24, max: 30 },
+};
+
 /**
  * Asks the browser for mic/camera (native permission popup).
  * Falls back to audio-only if video is unavailable.
@@ -25,14 +33,26 @@ export const getMediaStream = async (media: CallMedia): Promise<MediaStream> => 
   }
 
   try {
-    return await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: audioConstraints,
-      video: {
-        facingMode: "user",
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
+      video: videoConstraints,
     });
+    for (const track of stream.getVideoTracks()) {
+      try {
+        track.contentHint = "motion";
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const track of stream.getAudioTracks()) {
+      try {
+        track.contentHint = "speech";
+        track.enabled = true;
+      } catch {
+        /* ignore */
+      }
+    }
+    return stream;
   } catch (err) {
     // Camera missing/busy — still allow a voice call.
     if (err instanceof DOMException && err.name === "NotAllowedError") {
@@ -64,18 +84,14 @@ export const createPeerConnection = (
     if (event.candidate) handlers.onIceCandidate(event.candidate);
   };
 
-  let remoteStream: MediaStream | null = null;
+  // Always merge into one stream so audio+video stay together across browsers.
+  const remoteStream = new MediaStream();
   pc.ontrack = (event) => {
-    const incoming = event.streams[0];
-    if (incoming) {
-      remoteStream = incoming;
-      handlers.onTrack(incoming);
-      return;
+    const track = event.track;
+    if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+      remoteStream.addTrack(track);
     }
-    if (!remoteStream) remoteStream = new MediaStream();
-    if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
-      remoteStream.addTrack(event.track);
-    }
+    track.onunmute = () => handlers.onTrack(remoteStream);
     handlers.onTrack(remoteStream);
   };
 
@@ -87,8 +103,15 @@ export const createPeerConnection = (
 };
 
 export const attachLocalTracks = (pc: RTCPeerConnection, stream: MediaStream) => {
+  const senders = pc.getSenders();
   for (const track of stream.getTracks()) {
-    pc.addTrack(track, stream);
+    track.enabled = true;
+    const existing = senders.find((s) => s.track?.kind === track.kind);
+    if (existing) {
+      void existing.replaceTrack(track);
+    } else {
+      pc.addTrack(track, stream);
+    }
   }
 };
 
@@ -110,4 +133,16 @@ export const setTrackEnabled = (
   stream?.getTracks().forEach((track) => {
     if (track.kind === kind) track.enabled = enabled;
   });
+};
+
+/** Ensure a media element actually starts (autoplay policies / late tracks). */
+export const playMediaElement = async (
+  el: HTMLMediaElement | null | undefined
+): Promise<void> => {
+  if (!el) return;
+  try {
+    await el.play();
+  } catch {
+    /* autoplay may still be blocked until a user gesture */
+  }
 };

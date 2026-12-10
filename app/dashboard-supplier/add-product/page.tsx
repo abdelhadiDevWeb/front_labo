@@ -27,6 +27,7 @@ import {
 import {
   apiFetch,
   getPublicCategories,
+  getSessionRole,
   getSupplierHistoryXls,
   getHistoryXlsItems,
   deleteHistoryXlsItems,
@@ -55,6 +56,7 @@ import {
 import { LABO_TYPE_OPTIONS, type LaboTypeValue } from "@/lib/labo-types";
 import { scrollPageToTop } from "@/lib/scroll-to-top";
 import { LISTING_QUOTA_CHANGED_EVENT } from "@/components/supplier/ListingQuotaHeaderAlert";
+import { isServicesSupplierRole } from "@/lib/user-roles";
 
 type ExcelImportType = SingleCatalogType | null;
 
@@ -142,6 +144,8 @@ export default function AddProductPage() {
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [singleImages, setSingleImages] = useState<File[]>([]);
   const [fichePdf, setFichePdf] = useState<File | null>(null);
+  /** null = role not loaded yet; true = supplier_services (services only). */
+  const [servicesOnly, setServicesOnly] = useState<boolean | null>(null);
 
   // Listing quota (products + machines + services vs. subscription max_products)
   const [listingQuota, setListingQuota] = useState<ListingQuotaStatus | null>(null);
@@ -184,6 +188,22 @@ export default function AddProductPage() {
     const onFocus = () => void refreshListingQuota();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getSessionRole().then((session) => {
+      if (cancelled) return;
+      const onlyServices = isServicesSupplierRole(session?.role);
+      setServicesOnly(onlyServices);
+      if (onlyServices) {
+        setSingleType("service");
+        setExcelImportType("service");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const resetExcelImportState = () => {
@@ -461,8 +481,8 @@ export default function AddProductPage() {
       setPdfFiles([]);
       return;
     }
-    setExcelImportType(null);
     resetExcelImportState();
+    setExcelImportType(servicesOnly ? "service" : null);
   };
 
   const handlePickSingleCategory = (categoryId: string) => {
@@ -505,8 +525,8 @@ export default function AddProductPage() {
       setFichePdf(null);
       return;
     }
-    setSingleType(null);
     resetSingleForm();
+    setSingleType(servicesOnly ? "service" : null);
   };
 
   const handleFieldChange = (label: string, value: string) => {
@@ -610,6 +630,12 @@ export default function AddProductPage() {
     e.preventDefault();
     setError(null);
     setSuccess(null);
+
+    if (servicesOnly && singleType !== "service") {
+      setError("Votre compte fournisseur services ne peut publier que des services.");
+      setSingleType("service");
+      return;
+    }
 
     if (!singleType || !selectedSingleCategory) {
       setError("Veuillez choisir un type et une catégorie");
@@ -725,7 +751,7 @@ export default function AddProductPage() {
         setSuccess(`${label} avec succès !`);
         void refreshListingQuota();
         resetSingleForm();
-        setSingleType(null);
+        setSingleType(servicesOnly ? "service" : null);
         setTimeout(() => setSuccess(null), 3000);
       } else {
         setError(result.message || "Erreur lors de la création");
@@ -803,6 +829,12 @@ export default function AddProductPage() {
     e.preventDefault();
     setError(null);
     setSuccess(null);
+
+    if (servicesOnly && excelImportType !== "service") {
+      setError("Votre compte fournisseur services ne peut importer que des services.");
+      setExcelImportType("service");
+      return;
+    }
 
     if (!excelImportType) {
       setError("Veuillez choisir un type d'import");
@@ -1032,12 +1064,12 @@ export default function AddProductPage() {
     setSuccess(null);
     if (tab === "single") {
       setActiveTab("single");
-      setSingleType(null);
       resetSingleForm();
+      setSingleType(servicesOnly ? "service" : null);
     } else if (tab === "excel") {
       setActiveTab("excel");
-      setExcelImportType(null);
       resetExcelImportState();
+      setExcelImportType(servicesOnly ? "service" : null);
     } else {
       setActiveTab("history");
       void loadXlsHistory();
@@ -1230,21 +1262,29 @@ export default function AddProductPage() {
               <div>
                 <h2 className="text-xl font-bold text-gray-900">Ajout un par un</h2>
                 <p className="text-sm text-gray-600">
-                  {singleType
-                    ? singleType === "machine"
-                      ? "Machine — champs de la catégorie"
-                      : singleType === "service"
-                        ? "Service — champs de la catégorie"
-                        : "Produit — champs de la catégorie"
-                    : "Choisissez le type : Produit, Machine ou Service"}
+                  {servicesOnly
+                    ? "Compte services — ajout de services uniquement"
+                    : singleType
+                      ? singleType === "machine"
+                        ? "Machine — champs de la catégorie"
+                        : singleType === "service"
+                          ? "Service — champs de la catégorie"
+                          : "Produit — champs de la catégorie"
+                      : "Choisissez le type : Produit, Machine ou Service"}
                 </p>
               </div>
             </div>
           </div>
 
           <div className="p-6 sm:p-8">
-            {!singleType && (
-              <div className="grid sm:grid-cols-3 gap-4">
+            {servicesOnly === null && !singleType && (
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 px-6 py-10 text-center text-sm text-gray-600">
+                Vérification de votre accès catalogue…
+              </div>
+            )}
+
+            {!singleType && servicesOnly === false && (
+              <div className="grid gap-4 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -1300,20 +1340,26 @@ export default function AddProductPage() {
 
             {singleType && (
               <div className="space-y-6">
-                <button
-                  type="button"
-                  onClick={handleSingleBack}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 hover:text-gray-900"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  {showSingleFields && hasSingleSousCategories
-                    ? "Retour aux sous-catégories"
-                    : singleCategoryId
-                      ? "Retour aux catégories"
-                      : singleNeedsTypeLabo && singleTypeLabo
-                        ? "Retour au type de laboratoire"
-                        : "Retour aux options"}
-                </button>
+                {!(
+                  servicesOnly &&
+                  !singleCategoryId &&
+                  !(singleNeedsTypeLabo && singleTypeLabo)
+                ) && (
+                  <button
+                    type="button"
+                    onClick={handleSingleBack}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 hover:text-gray-900"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    {showSingleFields && hasSingleSousCategories
+                      ? "Retour aux sous-catégories"
+                      : singleCategoryId
+                        ? "Retour aux catégories"
+                        : singleNeedsTypeLabo && singleTypeLabo
+                          ? "Retour au type de laboratoire"
+                          : "Retour aux options"}
+                  </button>
+                )}
 
                 {singleNeedsTypeLabo && !singleTypeLabo && (
                   <div>
@@ -1694,21 +1740,29 @@ export default function AddProductPage() {
               <div>
                 <h2 className="text-xl font-bold text-gray-900">Importation Excel</h2>
                 <p className="text-sm text-gray-600">
-                  {excelImportType
-                    ? excelImportType === "machine"
-                      ? "Import Automates de biologie médicale"
-                      : excelImportType === "service"
-                        ? "Import Services divers"
-                        : "Import Produits"
-                    : "Choisissez le type d'import"}
+                  {servicesOnly
+                    ? "Compte services — import Excel de services uniquement"
+                    : excelImportType
+                      ? excelImportType === "machine"
+                        ? "Import Automates de biologie médicale"
+                        : excelImportType === "service"
+                          ? "Import Services divers"
+                          : "Import Produits"
+                      : "Choisissez le type d'import"}
                 </p>
               </div>
             </div>
           </div>
 
           <div className="p-6 sm:p-8">
-            {!excelImportType && (
-              <div className="grid sm:grid-cols-3 gap-4">
+            {servicesOnly === null && !excelImportType && (
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 px-6 py-10 text-center text-sm text-gray-600">
+                Vérification de votre accès catalogue…
+              </div>
+            )}
+
+            {!excelImportType && servicesOnly === false && (
+              <div className="grid gap-4 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -1760,20 +1814,26 @@ export default function AddProductPage() {
 
             {excelImportType && (
               <div className="space-y-6">
-                <button
-                  type="button"
-                  onClick={handleExcelBack}
-                  className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 hover:text-gray-900"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  {showExcelUploadSection && hasExcelSousCategories
-                    ? "Retour aux sous-catégories"
-                    : excelCategoryId
-                      ? "Retour aux catégories"
-                      : excelNeedsTypeLabo && excelTypeLabo
-                        ? "Retour au type de laboratoire"
-                        : "Retour aux options"}
-                </button>
+                {!(
+                  servicesOnly &&
+                  !excelCategoryId &&
+                  !(excelNeedsTypeLabo && excelTypeLabo)
+                ) && (
+                  <button
+                    type="button"
+                    onClick={handleExcelBack}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-gray-600 hover:text-gray-900"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    {showExcelUploadSection && hasExcelSousCategories
+                      ? "Retour aux sous-catégories"
+                      : excelCategoryId
+                        ? "Retour aux catégories"
+                        : excelNeedsTypeLabo && excelTypeLabo
+                          ? "Retour au type de laboratoire"
+                          : "Retour aux options"}
+                  </button>
+                )}
 
                 {excelNeedsTypeLabo && !excelTypeLabo && (
                   <div>

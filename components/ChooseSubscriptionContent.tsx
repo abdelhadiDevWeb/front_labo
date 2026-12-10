@@ -29,10 +29,14 @@ import {
   PlanSponsorInfo,
   formatPlanDuration,
 } from "@/components/subscription/PlanFeatures";
-import { isLiveSupplierRole, isSupplierFamilyRole } from "@/lib/user-roles";
+import {
+  isLiveSupplierRole,
+  isServicesSupplierRole,
+  isSupplierFamilyRole,
+} from "@/lib/user-roles";
 
 interface ChooseSubscriptionContentProps {
-  role: "supplier" | "client" | "supplier_Onlylive";
+  role: "supplier" | "client" | "supplier_Onlylive" | "supplier_services";
   backHref: string;
   dashboardHref: string;
   pageTitle: string;
@@ -44,6 +48,7 @@ const audienceForChooseRole = (
   role: ChooseSubscriptionContentProps["role"]
 ): SubscriptionAudience => {
   if (isLiveSupplierRole(role)) return "live_creator";
+  if (isServicesSupplierRole(role)) return "supplier_services";
   if (isSupplierFamilyRole(role)) return "supplier";
   return "labo";
 };
@@ -59,7 +64,7 @@ export default function ChooseSubscriptionContent({
   const router = useRouter();
   const searchParams = useSearchParams();
   const stepperRole = isSupplierFamilyRole(role) ? "supplier" : "client";
-  const showSupplierExtras = role === "supplier";
+  const showSupplierExtras = role === "supplier" || role === "supplier_services";
 
   const [plans, setPlans] = useState<SubscriptionType[]>([]);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
@@ -116,7 +121,8 @@ export default function ChooseSubscriptionContent({
         const planType = plan.type || "supplier";
         return (
           planType === expectedAudience ||
-          (isLiveSupplierRole(role) && planType === "live_creator")
+          (isLiveSupplierRole(role) && planType === "live_creator") ||
+          (isServicesSupplierRole(role) && planType === "supplier_services")
         );
       });
       setPlans(plansForRole);

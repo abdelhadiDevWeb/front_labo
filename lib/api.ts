@@ -370,6 +370,7 @@ export const getProfile = async (): Promise<ApiResponse<ClientData & { createdAt
     const endpoint =
       session?.role === "supplier" ||
       session?.role === "supplier_Onlylive" ||
+      session?.role === "supplier_services" ||
       session?.role === "sou-admin-supplier"
         ? "/supplier/profile"
         : "/client/profile";
@@ -1969,7 +1970,8 @@ export const listConversations = async (): Promise<
 };
 
 export const getOrCreateConversation = async (payload: {
-  supplierId: string;
+  supplierId?: string;
+  clientId?: string;
   productId?: string;
 }): Promise<ApiResponse<{ conversation: ChatConversation; created: boolean }>> => {
   try {
@@ -4070,7 +4072,7 @@ export interface AdminStatsUserSummary {
   name: string;
   email: string;
   phone: string;
-  role: "client" | "supplier" | "supplier_Onlylive";
+  role: "client" | "supplier" | "supplier_Onlylive" | "supplier_services";
   status: boolean;
   certife?: boolean;
   laboType?: string | null;
@@ -4108,7 +4110,7 @@ export interface AdminUserStatistics {
     lastName: string;
     email: string;
     phone: string;
-    role: "client" | "supplier" | "supplier_Onlylive";
+    role: "client" | "supplier" | "supplier_Onlylive" | "supplier_services";
     status: boolean;
     laboType?: string | null;
     wilaya?: string | null;
@@ -5092,7 +5094,11 @@ export const deleteSubscription = async (
 
 // Subscription Type Interfaces
 /** Who can buy a plan. Lab plans only have a price and a duration. */
-export type SubscriptionAudience = "supplier" | "labo" | "live_creator";
+export type SubscriptionAudience =
+  | "supplier"
+  | "labo"
+  | "live_creator"
+  | "supplier_services";
 
 export interface SubscriptionType {
   id: string;
@@ -5110,6 +5116,10 @@ export interface SubscriptionType {
   max_lives?: number | null;
   /** Live-creator plans: max duration of each live, in minutes. */
   liveDurationMinutes?: number | null;
+  /** Visible in public choose-subscription / register. Admin assign ignores this. */
+  isPublic?: boolean;
+  /** Supplier may browse and message all platform labs */
+  canSeeAllLabs?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -5128,6 +5138,10 @@ export interface CreateSubscriptionTypeData {
   max_lives?: number;
   /** Required for live_creator plans (minutes per live) */
   liveDurationMinutes?: number;
+  /** Default true — show plan to users when choosing a subscription */
+  isPublic?: boolean;
+  /** Supplier may browse and message all platform labs */
+  canSeeAllLabs?: boolean;
 }
 
 export interface UpdateSubscriptionTypeData {
@@ -5141,6 +5155,8 @@ export interface UpdateSubscriptionTypeData {
   max_products?: number;
   max_lives?: number;
   liveDurationMinutes?: number;
+  isPublic?: boolean;
+  canSeeAllLabs?: boolean;
 }
 
 /** Supplier listing quota from the active subscription. `max`/`remaining` null = no limit. */
@@ -5156,6 +5172,21 @@ export interface ListingQuotaStatus {
   quota: ListingQuota;
   canAdd: boolean;
   message: string | null;
+  /** Active plan allows browsing / messaging all platform labs */
+  canSeeAllLabs?: boolean;
+}
+
+export interface PlatformLab {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  wilaya: string;
+  commune: string;
+  daira: string;
+  address: string;
+  laboType: string;
 }
 
 export interface ExcelListingQuotaCheck {
@@ -5182,6 +5213,30 @@ export const getMyListingQuota = async (): Promise<ApiResponse<ListingQuotaStatu
     return data;
   } catch (error) {
     devError("Get listing quota error:", error);
+    return { success: false, message: "Network error. Please check your connection." };
+  }
+};
+
+/** Supplier: all active labs on the platform (requires plan.canSeeAllLabs). */
+export const getPlatformLabs = async (
+  q?: string
+): Promise<ApiResponse<{ labs: PlatformLab[]; total: number }>> => {
+  try {
+    const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    const response = await apiFetch(`${getApiBaseUrl()}/supplier/platform-labs${qs}`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || "Impossible de charger les laboratoires",
+      };
+    }
+    return data;
+  } catch (error) {
+    devError("Get platform labs error:", error);
     return { success: false, message: "Network error. Please check your connection." };
   }
 };
@@ -7665,8 +7720,13 @@ const reviewSubscriptionRequest = async (
   }
 };
 
-export const approveSubscriptionRequest = (paymentId: string) =>
-  reviewSubscriptionRequest(paymentId, "approve", {});
+export const approveSubscriptionRequest = (
+  paymentId: string,
+  options?: { typeId?: string }
+) =>
+  reviewSubscriptionRequest(paymentId, "approve", {
+    ...(options?.typeId ? { typeId: options.typeId } : {}),
+  });
 
 export const rejectSubscriptionRequest = (paymentId: string, reason: string) =>
   reviewSubscriptionRequest(paymentId, "reject", { reason });

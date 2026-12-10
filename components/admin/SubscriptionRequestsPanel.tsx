@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   CheckCircle,
@@ -21,13 +21,17 @@ import {
   getSubscriptionRequests,
   rejectSubscriptionRequest,
   type AdminSubscriptionRequest,
+  type SubscriptionType,
 } from "@/lib/api";
 import { getMediaUrl } from "@/lib/media-url";
 import { formatPlanDuration } from "@/components/subscription/PlanFeatures";
+import { isLiveSupplierRole, isServicesSupplierRole } from "@/lib/user-roles";
 
 interface SubscriptionRequestsPanelProps {
   /** Called after an approval/rejection so the page can reload users & subscriptions. */
   onChanged: () => void | Promise<void>;
+  /** All admin plans (including private) — used when reassigning a request. */
+  plans: SubscriptionType[];
 }
 
 type Tab = "pending" | "processed";
@@ -43,7 +47,19 @@ const formatDate = (value: string | null) =>
       })
     : "";
 
-export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionRequestsPanelProps) {
+const plansForRole = (plans: SubscriptionType[], role: string | undefined) =>
+  plans.filter((t) => {
+    const audience = t.type ?? "supplier";
+    if (role === "client") return audience === "labo";
+    if (isLiveSupplierRole(role)) return audience === "live_creator";
+    if (isServicesSupplierRole(role)) return audience === "supplier_services";
+    return audience === "supplier";
+  });
+
+export default function SubscriptionRequestsPanel({
+  onChanged,
+  plans,
+}: SubscriptionRequestsPanelProps) {
   const [tab, setTab] = useState<Tab>("pending");
   const [requests, setRequests] = useState<AdminSubscriptionRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -51,6 +67,7 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmApprove, setConfirmApprove] = useState<AdminSubscriptionRequest | null>(null);
+  const [approveTypeId, setApproveTypeId] = useState("");
   const [rejecting, setRejecting] = useState<AdminSubscriptionRequest | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [receiptPreview, setReceiptPreview] = useState<{ url: string; isImage: boolean } | null>(null);
@@ -86,6 +103,28 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
     };
   }, [receiptPreview]);
 
+  const approvePlans = useMemo(
+    () => plansForRole(plans, confirmApprove?.user?.role),
+    [plans, confirmApprove?.user?.role]
+  );
+
+  const selectedApprovePlan = useMemo(
+    () => approvePlans.find((p) => p.id === approveTypeId) || null,
+    [approvePlans, approveTypeId]
+  );
+
+  const openApprove = (request: AdminSubscriptionRequest) => {
+    setConfirmApprove(request);
+    const matching = plansForRole(plans, request.user?.role);
+    const preferred =
+      (request.typeId && matching.find((p) => p.id === request.typeId)?.id) ||
+      matching.find((p) => p.name.trim().toLowerCase() === request.typeName.trim().toLowerCase())
+        ?.id ||
+      matching[0]?.id ||
+      "";
+    setApproveTypeId(preferred);
+  };
+
   const openReceipt = async (request: AdminSubscriptionRequest) => {
     if (!request.receipt) return;
     const url = getMediaUrl(request.receipt);
@@ -114,13 +153,22 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
   };
 
   const approve = async (request: AdminSubscriptionRequest) => {
+    if (!approveTypeId) {
+      setError("Choisissez un abonnement à activer");
+      return;
+    }
     setBusyId(request.id);
     setError(null);
-    const result = await approveSubscriptionRequest(request.id);
+    const override =
+      request.typeId && approveTypeId === request.typeId
+        ? undefined
+        : { typeId: approveTypeId };
+    const result = await approveSubscriptionRequest(request.id, override);
     setBusyId(null);
     setConfirmApprove(null);
     if (result.success) {
-      setNotice(result.message || "Demande validée");
+      const planName = selectedApprovePlan?.name || request.typeName;
+      setNotice(result.message || `Demande validée — plan « ${planName} »`);
       setTimeout(() => setNotice(null), 4000);
       await load(true);
       await onChanged();
@@ -177,6 +225,10 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
   };
 
   const modalRoot = typeof document !== "undefined" ? document.body : null;
+  const planChanged =
+    Boolean(confirmApprove && selectedApprovePlan) &&
+    selectedApprovePlan!.name.trim().toLowerCase() !==
+      confirmApprove!.typeName.trim().toLowerCase();
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 p-6">
@@ -318,11 +370,11 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => setConfirmApprove(request)}
+                        onClick={() => openApprove(request)}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
                       >
                         {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                        Valider
+                        Valider / changer le plan
                       </button>
                       <button
                         type="button"
@@ -350,12 +402,58 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
         createPortal(
           <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/60" onClick={() => !busyId && setConfirmApprove(null)} />
-            <div className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
-              <h3 className="text-lg font-bold text-gray-900 mb-2">Valider la demande ?</h3>
+            <div className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+              <h3 className="text-lg font-bold text-gray-900 mb-2">Valider la demande</h3>
+              <p className="text-sm text-gray-600 mb-4">
+                Plan demandé : <strong>« {confirmApprove.typeName} »</strong>. Vous pouvez activer
+                ce plan ou en choisir un autre (y compris les plans privés).
+              </p>
+
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                Abonnement à activer
+              </label>
+              {approvePlans.length === 0 ? (
+                <p className="text-sm text-red-600 mb-4">
+                  Aucun plan disponible pour le rôle de cet utilisateur.
+                </p>
+              ) : (
+                <select
+                  value={approveTypeId}
+                  onChange={(e) => setApproveTypeId(e.target.value)}
+                  className="w-full mb-3 px-3 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-green-500 focus:border-transparent bg-white"
+                >
+                  {approvePlans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.name} — {plan.price.toLocaleString("fr-DZ")} DZD
+                      {plan.isPublic === false ? " (privé)" : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {selectedApprovePlan && (
+                <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 space-y-1">
+                  <p>
+                    Durée : <strong>{formatPlanDuration(selectedApprovePlan.time)}</strong> — Prix :{" "}
+                    <strong>{selectedApprovePlan.price.toLocaleString("fr-DZ")} DZD</strong>
+                  </p>
+                  {selectedApprovePlan.max_products != null && (
+                    <p>
+                      Annonces max : <strong>{selectedApprovePlan.max_products}</strong>
+                    </p>
+                  )}
+                  {planChanged && (
+                    <p className="text-amber-800 font-medium">
+                      Le plan demandé sera remplacé par « {selectedApprovePlan.name} ».
+                    </p>
+                  )}
+                </div>
+              )}
+
               <p className="text-sm text-gray-600 mb-6">
                 {confirmApprove.is_upgrade
-                  ? `L'abonnement actuel sera arrêté et le plan « ${confirmApprove.typeName} » démarrera aujourd'hui.`
-                  : `Le plan « ${confirmApprove.typeName} » sera activé aujourd'hui.`}{" "}
+                  ? "L'abonnement actuel sera arrêté et le plan choisi démarrera aujourd'hui."
+                  : "Le plan choisi sera activé aujourd'hui."}{" "}
                 Vérifiez que le paiement a bien été reçu.
               </p>
               <div className="flex justify-end gap-2">
@@ -370,7 +468,7 @@ export default function SubscriptionRequestsPanel({ onChanged }: SubscriptionReq
                 <button
                   type="button"
                   onClick={() => void approve(confirmApprove)}
-                  disabled={!!busyId}
+                  disabled={!!busyId || !approveTypeId}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
                 >
                   {busyId ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}

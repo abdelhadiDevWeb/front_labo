@@ -2,7 +2,7 @@
 
 /**
  * Home section: all platform suppliers as image + name,
- * scrolling right → left under the title "Our Sponsors".
+ * scrolling in a seamless continuous loop (right → left, then wraps forever).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -10,8 +10,6 @@ import Link from "next/link";
 import { Building2 } from "lucide-react";
 import { getAllSuppliersPublic, type SupplierCard } from "@/lib/api";
 import { getMediaUrl } from "@/lib/media-url";
-
-const MIN_LOOP_COPIES = 2;
 
 function supplierName(s: SupplierCard) {
   return `${s.firstName || ""} ${s.lastName || ""}`.trim() || "Fournisseur";
@@ -70,13 +68,24 @@ export default function OurSponsorsMarquee() {
     };
   }, []);
 
-  const loopSuppliers = useMemo(() => {
+  /** One full sequence wide enough to fill the screen, then duplicated exactly once for seamless -50% loop. */
+  const sequence = useMemo(() => {
     if (!suppliers.length) return [];
-    const copies = Math.max(MIN_LOOP_COPIES, suppliers.length < 6 ? 4 : MIN_LOOP_COPIES);
-    return Array.from({ length: copies }, () => suppliers).flat();
+    const minItems = Math.max(8, suppliers.length);
+    const repeats = Math.ceil(minItems / suppliers.length);
+    const base: SupplierCard[] = [];
+    for (let i = 0; i < repeats; i++) {
+      base.push(...suppliers);
+    }
+    return base;
   }, [suppliers]);
 
-  const durationSec = Math.max(suppliers.length * 4, 28);
+  const loopSuppliers = useMemo(
+    () => (sequence.length ? [...sequence, ...sequence] : []),
+    [sequence]
+  );
+
+  const durationSec = Math.max(sequence.length * 3.5, 30);
 
   if (!loaded || suppliers.length === 0) return null;
 
