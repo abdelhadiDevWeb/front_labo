@@ -1,7 +1,6 @@
 ﻿"use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Megaphone,
@@ -9,7 +8,6 @@ import {
   Edit,
   Trash2,
   Search,
-  X,
   Loader2,
   Clock,
   DollarSign,
@@ -17,6 +15,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
+import DashboardModal from "@/components/DashboardModal";
 import ActiveSponsorsPanel from "@/components/admin/ActiveSponsorsPanel";
 import SponsorPaymentRequestsPanel from "@/components/admin/SponsorPaymentRequestsPanel";
 import {
@@ -42,13 +41,10 @@ export default function SponsorsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
   const [createForm, setCreateForm] = useState<CreateSponsorData>({ time: 30, price: 0 });
   const [updateForm, setUpdateForm] = useState<UpdateSponsorData>({ time: 30, price: 0 });
 
   useEffect(() => {
-    setMounted(true);
     const checkRole = async () => {
       const session = await getSessionRole();
       if (session?.role === "sou-admin") {
@@ -370,158 +366,139 @@ export default function SponsorsPage() {
         )}
       </div>
 
-      {mounted &&
-        showCreateModal &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-6 flex items-center justify-between rounded-t-2xl">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white/20 rounded-lg">
-                    <Plus className="w-6 h-6 text-white" />
-                  </div>
-                  <h3 className="text-xl font-bold text-white">Nouveau sponsor</h3>
-                </div>
-                <button
-                  onClick={() => setShowCreateModal(false)}
-                  className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleCreate} className="p-6 space-y-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Durée (jours) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={createForm.time}
-                    onChange={(e) => setCreateForm({ ...createForm, time: Number(e.target.value) })}
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Prix (DA) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    value={createForm.price}
-                    onChange={(e) => setCreateForm({ ...createForm, price: Number(e.target.value) })}
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                    Créer
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <DashboardModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Nouveau sponsor"
+        icon={<Plus className="h-5 w-5" />}
+        tone="admin"
+        size="sm"
+        disableClose={isSubmitting}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="rounded-xl border border-gray-300 px-4 py-3 text-gray-700 hover:bg-gray-50 sm:min-w-[7rem]"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="sponsor-create-form"
+              disabled={isSubmitting}
+              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-white hover:bg-blue-700 disabled:opacity-50 sm:min-w-[7rem]"
+            >
+              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              Créer
+            </button>
+          </div>
+        }
+      >
+        <form id="sponsor-create-form" onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">
+              Durée (jours) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              min={1}
+              required
+              value={createForm.time}
+              onChange={(e) => setCreateForm({ ...createForm, time: Number(e.target.value) })}
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">
+              Prix (DA) <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              required
+              value={createForm.price}
+              onChange={(e) => setCreateForm({ ...createForm, price: Number(e.target.value) })}
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+            />
+          </div>
+        </form>
+      </DashboardModal>
 
-      {mounted &&
-        showUpdateModal &&
-        selectedSponsor &&
-        createPortal(
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto">
-              <div className="bg-gradient-to-r from-blue-600 to-cyan-600 p-6 flex items-center justify-between rounded-t-2xl">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white/20 rounded-lg">
-                    <Edit className="w-6 h-6 text-white" />
-                  </div>
-                  <h3 className="text-xl font-bold text-white">Modifier le sponsor</h3>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowUpdateModal(false);
-                    setSelectedSponsor(null);
-                  }}
-                  className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <form onSubmit={handleUpdate} className="p-6 space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-500 mb-1">ID</label>
-                  <p className="text-xs font-mono text-gray-700 break-all bg-gray-50 p-3 rounded-lg">
-                    {selectedSponsor.id}
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Durée (jours) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={updateForm.time}
-                    onChange={(e) => setUpdateForm({ ...updateForm, time: Number(e.target.value) })}
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Prix (DA) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    value={updateForm.price}
-                    onChange={(e) => setUpdateForm({ ...updateForm, price: Number(e.target.value) })}
-                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                  />
-                </div>
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowUpdateModal(false);
-                      setSelectedSponsor(null);
-                    }}
-                    className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                    Enregistrer
-                  </button>
-                </div>
-              </form>
+      <DashboardModal
+        open={showUpdateModal && !!selectedSponsor}
+        onClose={() => {
+          setShowUpdateModal(false);
+          setSelectedSponsor(null);
+        }}
+        title="Modifier le sponsor"
+        icon={<Edit className="h-5 w-5" />}
+        tone="admin"
+        size="sm"
+        disableClose={isSubmitting}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setShowUpdateModal(false);
+                setSelectedSponsor(null);
+              }}
+              className="rounded-xl border border-gray-300 px-4 py-3 text-gray-700 hover:bg-gray-50 sm:min-w-[7rem]"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              form="sponsor-update-form"
+              disabled={isSubmitting}
+              className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-white hover:bg-blue-700 disabled:opacity-50 sm:min-w-[7rem]"
+            >
+              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              Enregistrer
+            </button>
+          </div>
+        }
+      >
+        {selectedSponsor ? (
+          <form id="sponsor-update-form" onSubmit={handleUpdate} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-500 mb-1">ID</label>
+              <p className="text-xs font-mono text-gray-700 break-all bg-gray-50 p-3 rounded-lg">
+                {selectedSponsor.id}
+              </p>
             </div>
-          </div>,
-          document.body
-        )}
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                Durée (jours) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={updateForm.time}
+                onChange={(e) => setUpdateForm({ ...updateForm, time: Number(e.target.value) })}
+                className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                Prix (DA) <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                value={updateForm.price}
+                onChange={(e) => setUpdateForm({ ...updateForm, price: Number(e.target.value) })}
+                className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              />
+            </div>
+          </form>
+        ) : null}
+      </DashboardModal>
     </div>
   );
 }

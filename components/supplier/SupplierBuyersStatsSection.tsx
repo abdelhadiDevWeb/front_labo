@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -22,7 +21,6 @@ import {
   Loader2,
   Search,
   Users,
-  X,
   Eye,
   ShoppingBag,
   Package,
@@ -40,6 +38,7 @@ import {
 } from "@/lib/api";
 import { downloadSupplierBuyerStatisticsPdf } from "@/lib/supplier-buyer-statistics-pdf";
 import { collectPdfCharts } from "@/lib/pdf-report-charts";
+import DashboardModal from "@/components/DashboardModal";
 import ExpandableValue from "@/components/ExpandableValue";
 import LoyalClientBadge from "@/components/LoyalClientBadge";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -110,12 +109,7 @@ export default function SupplierBuyersStatsSection({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfDone, setPdfDone] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const detailRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     if (initialBuyerId) setSelectedBuyerId(initialBuyerId);
@@ -166,20 +160,6 @@ export default function SupplierBuyersStatsSection({
       cancelled = true;
     };
   }, [selectedBuyerId, detailPeriod]);
-
-  useEffect(() => {
-    if (!selectedBuyerId) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedBuyerId(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [selectedBuyerId]);
 
   const monthKeys = useMemo(
     () => Object.keys(detail?.monthlySpend || {}).sort(),
@@ -404,57 +384,37 @@ export default function SupplierBuyersStatsSection({
         )}
       </div>
 
-      {mounted &&
-        selectedBuyerId &&
-        createPortal(
-        <div
-          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-6"
-          onClick={() => setSelectedBuyerId(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Statistiques client"
-        >
-          <div
-            className="bg-white w-full max-w-5xl h-[min(92dvh,920px)] sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="shrink-0 border-b border-gray-100 bg-gradient-to-r from-green-700 to-emerald-800 px-4 sm:px-6 py-4 flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-3 text-white">
-                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white/20 ring-2 ring-white/30">
-                  {detail?.buyer.profileImage ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={getMediaUrl(detail.buyer.profileImage) || ""}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-full w-full items-center justify-center">
-                      <User className="h-5 w-5 text-white" />
-                    </span>
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs uppercase tracking-wide text-green-100">Statistiques client</p>
-                  <h3 className="text-lg sm:text-xl font-bold truncate">
-                    {detail ? buyerName(detail.buyer) : "Chargement…"}
-                  </h3>
-                  {detail?.buyer.email && (
-                    <p className="text-sm text-green-50/90 truncate">{detail.buyer.email}</p>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedBuyerId(null)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white/90 hover:bg-white/15"
-                aria-label="Fermer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 sm:px-6 py-3 bg-gray-50">
+      <DashboardModal
+        open={!!selectedBuyerId}
+        onClose={() => setSelectedBuyerId(null)}
+        title={detail ? buyerName(detail.buyer) : "Chargement…"}
+        subtitle={
+          <>
+            <span className="block uppercase tracking-wide">Statistiques client</span>
+            {detail?.buyer.email && <span className="block truncate">{detail.buyer.email}</span>}
+          </>
+        }
+        icon={
+          <span className="relative block h-full w-full overflow-hidden rounded-xl">
+            {detail?.buyer.profileImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={getMediaUrl(detail.buyer.profileImage) || ""}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center">
+                <User className="h-5 w-5 text-white" />
+              </span>
+            )}
+          </span>
+        }
+        tone="supplier"
+        size="xl"
+      >
+          <div ref={detailRef}>
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
               {PERIODS.map((p) => (
                 <button
                   key={p.id}
@@ -473,7 +433,7 @@ export default function SupplierBuyersStatsSection({
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={!detail || detail.totalOrders === 0 || pdfBusy || detailLoading}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 sm:ml-auto sm:w-auto"
               >
                 {pdfBusy ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -486,7 +446,7 @@ export default function SupplierBuyersStatsSection({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6" ref={detailRef}>
+            <div>
               {detailLoading ? (
                 <div className="flex justify-center py-16">
                   <Loader2 className="w-8 h-8 animate-spin text-green-600" />
@@ -635,9 +595,7 @@ export default function SupplierBuyersStatsSection({
               )}
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+      </DashboardModal>
     </section>
   );
 }

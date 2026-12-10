@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ExternalLink, FileText, Loader2, Upload, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { ExternalLink, FileText, Loader2, Upload } from "lucide-react";
+import DashboardModal from "@/components/DashboardModal";
 
 type FicheTechniquePanelProps = {
   /** Same-origin `/api/files/...` URL, or null when empty */
@@ -22,31 +22,12 @@ export default function FicheTechniquePanel({
 }: FicheTechniquePanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showPdf, setShowPdf] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const hasPdf = Boolean(pdfUrl);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!showPdf) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowPdf(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [showPdf]);
 
   const resetFileInput = () => {
     if (inputRef.current) inputRef.current.value = "";
@@ -99,60 +80,34 @@ export default function FicheTechniquePanel({
     }
   };
 
-  const pdfModal =
-    mounted &&
-    showPdf &&
-    pdfUrl &&
-    createPortal(
-      <div
-        className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-3 sm:p-6"
-        onClick={() => setShowPdf(false)}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <div
-          className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[min(90dvh,900px)] flex flex-col overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
+  const pdfModal = showPdf && pdfUrl && (
+    <DashboardModal
+      open
+      onClose={() => setShowPdf(false)}
+      title={title}
+      icon={<FileText className="h-5 w-5" />}
+      tone="supplier"
+      size="xl"
+      bodyClassName="!p-0 bg-gray-100"
+      footer={
+        <a
+          href={pdfUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-green-700 sm:ml-auto sm:w-auto"
         >
-          <div className="bg-gradient-to-r from-green-700 to-emerald-800 px-4 sm:px-5 py-3 sm:py-4 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <FileText className="w-5 h-5 text-white shrink-0" />
-              <h3 className="text-base sm:text-lg font-bold text-white truncate">
-                {title}
-              </h3>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={pdfUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 text-white text-sm font-medium hover:bg-white/30 transition-colors"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span className="hidden sm:inline">Nouvel onglet</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => setShowPdf(false)}
-                className="inline-flex h-10 w-10 items-center justify-center text-white/80 hover:text-white hover:bg-white/20 rounded-lg"
-                aria-label="Fermer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-          <div className="flex-1 min-h-0 bg-gray-100">
-            <iframe
-              src={`${pdfUrl}#toolbar=1&navpanes=0`}
-              title={title}
-              className="w-full h-full border-0"
-            />
-          </div>
-        </div>
-      </div>,
-      document.body
-    );
+          <ExternalLink className="h-4 w-4" />
+          Nouvel onglet
+        </a>
+      }
+    >
+      <iframe
+        src={`${pdfUrl}#toolbar=1&navpanes=0`}
+        title={title}
+        className="block h-[65dvh] w-full border-0 sm:h-[70vh]"
+      />
+    </DashboardModal>
+  );
 
   return (
     <>

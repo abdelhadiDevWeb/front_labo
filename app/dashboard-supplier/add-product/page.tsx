@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
+import DashboardModal from "@/components/DashboardModal";
 import { useRouter } from "next/navigation";
 import {
   Package,
@@ -134,7 +134,7 @@ export default function AddProductPage() {
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
   const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const [, setMounted] = useState(false);
 
   // One-by-one form state
   const [singleType, setSingleType] = useState<SingleCatalogType | null>(null);
@@ -2453,74 +2453,76 @@ export default function AddProductPage() {
       )}
       </div>
 
-      {mounted &&
-        viewingHistory &&
-        createPortal(
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-            <div
-              className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-              onClick={closeHistoryItems}
-            />
-            <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-200 max-h-[85vh] flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span
-                      className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${historyTypeBadge(viewingHistory.type)}`}
-                    >
-                      {historyTypeLabel(viewingHistory.type)}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                      {formatHistoryDate(viewingHistory.created)}
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-bold text-gray-900 truncate">
-                    {viewingHistory.catgory_name || "Import Excel"}
-                    {viewingHistory.sou_catgory_name
-                      ? ` → ${viewingHistory.sou_catgory_name}`
-                      : ""}
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    {isLoadingHistoryItems
-                      ? "Chargement…"
-                      : `${historyItems.length} ${
-                          viewingHistory.type === "product"
-                            ? "produit(s)"
-                            : viewingHistory.type === "machine"
-                              ? "machine(s)"
-                              : "service(s)"
-                        }${
-                          (viewingHistory.updatedCount ?? 0) > 0
-                            ? ` · ${viewingHistory.createdCount ?? 0} créé(s), ${viewingHistory.updatedCount} mis à jour`
-                            : ""
-                        }`}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {!isLoadingHistoryItems && historyItems.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteAllError(null);
-                        setConfirmDeleteAll(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Tout supprimer
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={closeHistoryItems}
-                    className="rounded-lg p-2 hover:bg-gray-100"
-                  >
-                    <X className="h-5 w-5 text-gray-500" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+      <DashboardModal
+        open={!!viewingHistory}
+        onClose={closeHistoryItems}
+        title={
+          viewingHistory
+            ? `${viewingHistory.catgory_name || "Import Excel"}${
+                viewingHistory.sou_catgory_name
+                  ? ` → ${viewingHistory.sou_catgory_name}`
+                  : ""
+              }`
+            : ""
+        }
+        subtitle={
+          viewingHistory ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${historyTypeBadge(viewingHistory.type)}`}
+              >
+                {historyTypeLabel(viewingHistory.type)}
+              </span>
+              <span>{formatHistoryDate(viewingHistory.created)}</span>
+              <span>
+                ·{" "}
+                {isLoadingHistoryItems
+                  ? "Chargement…"
+                  : `${historyItems.length} ${
+                      viewingHistory.type === "product"
+                        ? "produit(s)"
+                        : viewingHistory.type === "machine"
+                          ? "machine(s)"
+                          : "service(s)"
+                    }${
+                      (viewingHistory.updatedCount ?? 0) > 0
+                        ? ` · ${viewingHistory.createdCount ?? 0} créé(s), ${viewingHistory.updatedCount} mis à jour`
+                        : ""
+                    }`}
+              </span>
+            </div>
+          ) : null
+        }
+        icon={<Package className="h-5 w-5" />}
+        tone="supplier"
+        size="lg"
+        footer={
+          !isLoadingHistoryItems && historyItems.length > 0 ? (
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={closeHistoryItems}
+                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:w-auto"
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteAllError(null);
+                  setConfirmDeleteAll(true);
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 sm:w-auto"
+              >
+                <Trash2 className="w-4 h-4" />
+                Tout supprimer
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {viewingHistory ? (
+              <div>
                 {isLoadingHistoryItems ? (
                   <div className="flex items-center justify-center gap-2 py-12 text-gray-500">
                     <Loader2 className="w-5 h-5 animate-spin" />
@@ -2614,173 +2616,149 @@ export default function AddProductPage() {
                   </ul>
                 )}
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+        ) : null}
+      </DashboardModal>
 
-      {mounted &&
-        itemToDelete &&
-        viewingHistory &&
-        createPortal(
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-            <div
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+      <DashboardModal
+        open={!!itemToDelete && !!viewingHistory}
+        onClose={() => {
+          setItemToDelete(null);
+          setDeleteItemError(null);
+        }}
+        title="Confirmer la suppression"
+        icon={<Trash2 className="h-5 w-5" />}
+        tone="supplier"
+        size="sm"
+        disableClose={isDeletingItem}
+        zIndexClassName="z-[10010]"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={isDeletingItem}
               onClick={() => {
-                if (!isDeletingItem) {
-                  setItemToDelete(null);
-                  setDeleteItemError(null);
-                }
+                setItemToDelete(null);
+                setDeleteItemError(null);
               }}
-            />
-            <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-200 p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <div className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-5 h-5 text-red-600" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg font-bold text-gray-900">
-                    Confirmer la suppression
-                  </h3>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Voulez-vous vraiment supprimer{" "}
-                    <span className="font-semibold text-gray-900">
-                      « {pickItemName(itemToDelete)} »
-                    </span>
-                    ? Cette action est irréversible.
-                  </p>
-                </div>
-              </div>
-
-              {deleteItemError && (
-                <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                  {deleteItemError}
-                </div>
+              className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={isDeletingItem}
+              onClick={() => void confirmDeleteHistoryItem()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white hover:bg-red-700 disabled:opacity-50 sm:w-auto"
+            >
+              {isDeletingItem ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Suppression…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="w-4 h-4" />
+                  Supprimer
+                </>
               )}
-
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  disabled={isDeletingItem}
-                  onClick={() => {
-                    setItemToDelete(null);
-                    setDeleteItemError(null);
-                  }}
-                  className="flex-1 rounded-xl border border-gray-300 px-4 py-3 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingItem}
-                  onClick={() => void confirmDeleteHistoryItem()}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                >
-                  {isDeletingItem ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Suppression…
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-4 h-4" />
-                      Supprimer
-                    </>
-                  )}
-                </button>
+            </button>
+          </div>
+        }
+      >
+        {itemToDelete ? (
+          <>
+            <p className="text-sm text-gray-600">
+              Voulez-vous vraiment supprimer{" "}
+              <span className="font-semibold text-gray-900">
+                « {pickItemName(itemToDelete)} »
+              </span>
+              ? Cette action est irréversible.
+            </p>
+            {deleteItemError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {deleteItemError}
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+            )}
+          </>
+        ) : null}
+      </DashboardModal>
 
-      {mounted &&
-        confirmDeleteAll &&
-        viewingHistory &&
-        createPortal(
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-            <div
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+      <DashboardModal
+        open={confirmDeleteAll && !!viewingHistory}
+        onClose={() => {
+          setConfirmDeleteAll(false);
+          setDeleteAllError(null);
+        }}
+        title="Supprimer tout l'import"
+        icon={<Trash2 className="h-5 w-5" />}
+        tone="supplier"
+        size="sm"
+        disableClose={isDeletingAll}
+        zIndexClassName="z-[10010]"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={isDeletingAll}
               onClick={() => {
-                if (!isDeletingAll) {
-                  setConfirmDeleteAll(false);
-                  setDeleteAllError(null);
-                }
+                setConfirmDeleteAll(false);
+                setDeleteAllError(null);
               }}
-            />
-            <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-200 p-6">
-              <div className="flex items-start gap-3 mb-4">
-                <div className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-5 h-5 text-red-600" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg font-bold text-gray-900">
-                    Supprimer tout l&apos;import
-                  </h3>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Voulez-vous vraiment supprimer{" "}
-                    <span className="font-semibold text-gray-900">
-                      les {historyItems.length}{" "}
-                      {viewingHistory.type === "product"
-                        ? "produit(s)"
-                        : viewingHistory.type === "machine"
-                          ? "machine(s)"
-                          : "service(s)"}
-                    </span>{" "}
-                    liés à cet import Excel
-                    {viewingHistory.catgory_name
-                      ? ` (${viewingHistory.catgory_name}${
-                          viewingHistory.sou_catgory_name
-                            ? ` → ${viewingHistory.sou_catgory_name}`
-                            : ""
-                        })`
-                      : ""}
-                    ? Cette action est irréversible.
-                  </p>
-                </div>
-              </div>
-
-              {deleteAllError && (
-                <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                  {deleteAllError}
-                </div>
+              className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={isDeletingAll}
+              onClick={() => void confirmDeleteAllHistoryItems()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white hover:bg-red-700 disabled:opacity-50 sm:w-auto"
+            >
+              {isDeletingAll ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Suppression…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="w-4 h-4" />
+                  Tout supprimer
+                </>
               )}
-
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  disabled={isDeletingAll}
-                  onClick={() => {
-                    setConfirmDeleteAll(false);
-                    setDeleteAllError(null);
-                  }}
-                  className="flex-1 rounded-xl border border-gray-300 px-4 py-3 font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingAll}
-                  onClick={() => void confirmDeleteAllHistoryItems()}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                >
-                  {isDeletingAll ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Suppression…
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-4 h-4" />
-                      Tout supprimer
-                    </>
-                  )}
-                </button>
+            </button>
+          </div>
+        }
+      >
+        {viewingHistory ? (
+          <>
+            <p className="text-sm text-gray-600">
+              Voulez-vous vraiment supprimer{" "}
+              <span className="font-semibold text-gray-900">
+                les {historyItems.length}{" "}
+                {viewingHistory.type === "product"
+                  ? "produit(s)"
+                  : viewingHistory.type === "machine"
+                    ? "machine(s)"
+                    : "service(s)"}
+              </span>{" "}
+              liés à cet import Excel
+              {viewingHistory.catgory_name
+                ? ` (${viewingHistory.catgory_name}${
+                    viewingHistory.sou_catgory_name
+                      ? ` → ${viewingHistory.sou_catgory_name}`
+                      : ""
+                  })`
+                : ""}
+              ? Cette action est irréversible.
+            </p>
+            {deleteAllError && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {deleteAllError}
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+            )}
+          </>
+        ) : null}
+      </DashboardModal>
     </div>
   );
 }

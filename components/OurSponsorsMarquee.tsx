@@ -96,14 +96,11 @@ export default function OurSponsorsMarquee() {
       aria-labelledby="our-sponsors-title"
     >
       <div className="mx-auto mb-6 max-w-7xl px-4 text-center sm:mb-8 sm:px-6 lg:px-8">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-rose-600 sm:text-xs">
-          Partenaires
-        </p>
         <h2
           id="our-sponsors-title"
-          className="mt-1 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl md:text-4xl"
+          className="text-2xl font-bold tracking-tight text-blue-600 sm:text-3xl md:text-4xl"
         >
-          Our Sponsors
+          Our Partners
         </h2>
       </div>
 

@@ -102,13 +102,26 @@ export const createPeerConnection = (
   return pc;
 };
 
+export const hasLiveTrack = (
+  stream: MediaStream | null | undefined,
+  kind: "audio" | "video"
+): boolean =>
+  Boolean(stream?.getTracks().some((t) => t.kind === kind && t.readyState === "live"));
+
+/**
+ * Attach live local tracks to the connection. Ended tracks are skipped, and
+ * existing senders always get their track replaced so a stale (ended) track
+ * from an earlier stream can never stay on the connection.
+ */
 export const attachLocalTracks = (pc: RTCPeerConnection, stream: MediaStream) => {
-  const senders = pc.getSenders();
   for (const track of stream.getTracks()) {
+    if (track.readyState !== "live") continue;
     track.enabled = true;
-    const existing = senders.find((s) => s.track?.kind === track.kind);
+    const existing = pc.getSenders().find((s) => s.track?.kind === track.kind);
     if (existing) {
-      void existing.replaceTrack(track);
+      existing.replaceTrack(track).catch(() => {
+        /* ignore */
+      });
     } else {
       pc.addTrack(track, stream);
     }

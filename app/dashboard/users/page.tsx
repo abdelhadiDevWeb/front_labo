@@ -1,7 +1,6 @@
 ﻿"use client";
 
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -14,7 +13,6 @@ import {
   Tag,
   Trash2,
   AlertTriangle,
-  X,
 } from "lucide-react";
 import {
   getAdminUsers,
@@ -26,6 +24,7 @@ import {
 } from "@/lib/api";
 import { isSouAdminRole } from "@/lib/admin-access";
 import ExpandableValue from "@/components/ExpandableValue";
+import DashboardModal from "@/components/DashboardModal";
 import { getMediaUrl } from "@/lib/media-url";
 
 const ACTION_TONES = {
@@ -82,11 +81,6 @@ export default function UsersPage() {
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     void getSessionRole().then((session) => {
@@ -704,106 +698,87 @@ export default function UsersPage() {
         </div>
       )}
 
-      {mounted &&
-        userToDelete &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="delete-user-title"
-              className="relative z-[10000] w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-gray-100 overflow-hidden"
+      <DashboardModal
+        open={!!userToDelete}
+        onClose={closeDeleteModal}
+        title="Confirmer la suppression"
+        subtitle={
+          userToDelete ? (
+            <>
+              {userToDelete.role === "supplier" ? "Fournisseur" : "Client"} :{" "}
+              <span className="font-semibold text-white">{userToDelete.name}</span>
+            </>
+          ) : undefined
+        }
+        icon={<AlertTriangle className="h-5 w-5" />}
+        tone="admin"
+        size="sm"
+        disableClose={isDeleting}
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={closeDeleteModal}
+              disabled={isDeleting}
+              className="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-medium hover:bg-gray-100 disabled:opacity-50"
             >
-              <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-gray-100 bg-red-50">
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600">
-                    <AlertTriangle className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 id="delete-user-title" className="text-lg font-bold text-gray-900">
-                      Confirmer la suppression
-                    </h3>
-                    <p className="text-sm text-gray-600 mt-0.5">
-                      {userToDelete.role === "supplier" ? "Fournisseur" : "Client"} :{" "}
-                      <span className="font-semibold text-gray-900">{userToDelete.name}</span>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeDeleteModal}
-                  disabled={isDeleting}
-                  className="rounded-lg p-1.5 text-gray-500 hover:bg-white/80 hover:text-gray-800 disabled:opacity-50"
-                  aria-label="Fermer"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="px-5 py-4 space-y-3 text-sm text-gray-700">
-                {userToDelete.role === "supplier" ? (
-                  <>
-                    <p>
-                      Vous êtes sur le point de <strong>supprimer définitivement</strong> ce
-                      fournisseur.
-                    </p>
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-                      Tous les <strong>produits</strong> liés à cet fournisseur (ainsi que ses
-                      machines et services) et <strong>tous ses abonnements</strong> seront
-                      également <strong>supprimés</strong>. Cette action est irréversible.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      Vous êtes sur le point de <strong>supprimer définitivement</strong> ce
-                      client.
-                    </p>
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-                      Son compte, <strong>tous ses abonnements</strong> et ses données
-                      d&apos;accès seront effacés. Cette action est irréversible.
-                    </p>
-                  </>
-                )}
-                {deleteError && (
-                  <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">
-                    {deleteError}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-4 border-t border-gray-100 bg-gray-50">
-                <button
-                  type="button"
-                  onClick={closeDeleteModal}
-                  disabled={isDeleting}
-                  className="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-medium hover:bg-gray-100 disabled:opacity-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void confirmDeleteUser()}
-                  disabled={isDeleting}
-                  className="px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  {isDeleting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Suppression…
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="h-4 w-4" />
-                      Oui, supprimer
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+              Annuler
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmDeleteUser()}
+              disabled={isDeleting}
+              className="px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold hover:bg-red-700 inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Suppression…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-4 w-4" />
+                  Oui, supprimer
+                </>
+              )}
+            </button>
+          </div>
+        }
+      >
+        {userToDelete ? (
+          <div className="space-y-3 text-sm text-gray-700">
+            {userToDelete.role === "supplier" ? (
+              <>
+                <p>
+                  Vous êtes sur le point de <strong>supprimer définitivement</strong> ce
+                  fournisseur.
+                </p>
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+                  Tous les <strong>produits</strong> liés à cet fournisseur (ainsi que ses
+                  machines et services) et <strong>tous ses abonnements</strong> seront
+                  également <strong>supprimés</strong>. Cette action est irréversible.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Vous êtes sur le point de <strong>supprimer définitivement</strong> ce
+                  client.
+                </p>
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+                  Son compte, <strong>tous ses abonnements</strong> et ses données
+                  d&apos;accès seront effacés. Cette action est irréversible.
+                </p>
+              </>
+            )}
+            {deleteError && (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">
+                {deleteError}
+              </p>
+            )}
+          </div>
+        ) : null}
+      </DashboardModal>
     </div>
   );
 }

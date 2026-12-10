@@ -1,11 +1,11 @@
 ﻿"use client";
 
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { MessageCircle, Search, Mail, Phone, Clock, CheckCircle, XCircle, Loader2, AlertCircle, Eye, X, AtSign } from "lucide-react";
+import { MessageCircle, Search, Mail, Phone, Clock, CheckCircle, XCircle, Loader2, AlertCircle, Eye, AtSign } from "lucide-react";
 import { getAllProblems, markProblemAsRead, Problem, getSessionRole } from "@/lib/api";
 import { isSouAdminRole } from "@/lib/admin-access";
+import DashboardModal from "@/components/DashboardModal";
 
 export default function ProblemsPage() {
   const router = useRouter();
@@ -15,12 +15,10 @@ export default function ProblemsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProblem, setSelectedProblem] = useState<Problem | null>(null);
   const [showModal, setShowModal] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [markingAsRead, setMarkingAsRead] = useState<string | null>(null);
   const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
     void getSessionRole().then((session) => {
       if (isSouAdminRole(session?.role)) {
         router.replace("/dashboard");
@@ -119,18 +117,6 @@ export default function ProblemsPage() {
       setMarkingAsRead(null);
     }
   };
-
-  // Prevent body scroll when modal is open
-  useEffect(() => {
-    if (showModal) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
-    return () => {
-      document.body.style.overflow = "unset";
-    };
-  }, [showModal]);
 
   const unreadCount = problems.filter((p) => !p.is_read).length;
 
@@ -342,104 +328,94 @@ export default function ProblemsPage() {
       )}
 
       {/* Problem Details Modal */}
-      {mounted && showModal && selectedProblem && createPortal(
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 transition-opacity animate-fade-in"
-            onClick={() => setShowModal(false)}
-          />
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6">
-            <div className="bg-white rounded-xl sm:rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto transform transition-all animate-fade-in-up border border-gray-200">
-              {/* Header */}
-              <div className="p-4 sm:p-6 border-b border-gray-200 sticky top-0 bg-white z-10">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                    <div className="p-1.5 sm:p-2 bg-gradient-to-r from-blue-600 to-cyan-600 rounded-lg sm:rounded-xl flex-shrink-0">
-                      <MessageCircle className="w-4 h-4 sm:w-6 sm:h-6 text-white" />
-                    </div>
-                    <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-gray-900">Détails du problème</h3>
-                  </div>
-                  <button
-                    onClick={() => setShowModal(false)}
-                    className="p-1.5 sm:p-2 hover:bg-gray-100 rounded-lg transition-colors flex-shrink-0 ml-2"
-                  >
-                    <X className="w-4 h-4 sm:w-5 sm:h-5 text-gray-500" />
-                  </button>
+      <DashboardModal
+        open={showModal && !!selectedProblem}
+        onClose={() => setShowModal(false)}
+        title="Détails du problème"
+        icon={<MessageCircle className="h-5 w-5" />}
+        tone="admin"
+        size="md"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 font-medium text-gray-700 hover:bg-gray-100"
+            >
+              Fermer
+            </button>
+          </div>
+        }
+      >
+        {selectedProblem ? (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Status */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-0">
+              <span className="text-xs sm:text-sm font-medium text-gray-700">Statut:</span>
+              {selectedProblem.is_read ? (
+                <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                  <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4" />
+                  Lu
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                  <AlertCircle className="w-3 h-3 sm:w-4 sm:h-4" />
+                  Non lu
+                </span>
+              )}
+            </div>
+
+            {/* Email */}
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Email</label>
+              <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
+                <Mail className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
+                <span className="text-xs sm:text-sm text-gray-900 break-words">{selectedProblem.email}</span>
+              </div>
+            </div>
+
+            {/* Phone */}
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Téléphone</label>
+              <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
+                <Phone className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
+                <span className="text-xs sm:text-sm text-gray-900 break-words">{selectedProblem.phone}</span>
+              </div>
+            </div>
+
+            {/* Mention */}
+            {selectedProblem.mentionedUserName ? (
+              <div>
+                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Mention</label>
+                <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-indigo-50 rounded-lg">
+                  <AtSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 flex-shrink-0" />
+                  <span className="text-xs sm:text-sm text-indigo-900 break-words">
+                    {selectedProblem.mentionedUserRole === "client" ? "Laboratoire" : "Fournisseur"}:{" "}
+                    {selectedProblem.mentionedUserName}
+                  </span>
                 </div>
               </div>
+            ) : null}
 
-              {/* Content */}
-              <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
-                {/* Status */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-0">
-                  <span className="text-xs sm:text-sm font-medium text-gray-700">Statut:</span>
-                  {selectedProblem.is_read ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                      <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4" />
-                      Lu
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      <AlertCircle className="w-3 h-3 sm:w-4 sm:h-4" />
-                      Non lu
-                    </span>
-                  )}
-                </div>
+            {/* Message */}
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Message</label>
+              <div className="p-3 sm:p-4 bg-gray-50 rounded-lg">
+                <p className="text-xs sm:text-sm text-gray-900 whitespace-pre-wrap break-words">{selectedProblem.message}</p>
+              </div>
+            </div>
 
-                {/* Email */}
-                <div>
-                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Email</label>
-                  <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
-                    <Mail className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs sm:text-sm text-gray-900 break-words">{selectedProblem.email}</span>
-                  </div>
-                </div>
-
-                {/* Phone */}
-                <div>
-                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Téléphone</label>
-                  <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
-                    <Phone className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs sm:text-sm text-gray-900 break-words">{selectedProblem.phone}</span>
-                  </div>
-                </div>
-
-                {/* Mention */}
-                {selectedProblem.mentionedUserName ? (
-                  <div>
-                    <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Mention</label>
-                    <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-indigo-50 rounded-lg">
-                      <AtSign className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 flex-shrink-0" />
-                      <span className="text-xs sm:text-sm text-indigo-900 break-words">
-                        {selectedProblem.mentionedUserRole === "client" ? "Laboratoire" : "Fournisseur"}:{" "}
-                        {selectedProblem.mentionedUserName}
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Message */}
-                <div>
-                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Message</label>
-                  <div className="p-3 sm:p-4 bg-gray-50 rounded-lg">
-                    <p className="text-xs sm:text-sm text-gray-900 whitespace-pre-wrap break-words">{selectedProblem.message}</p>
-                  </div>
-                </div>
-
-                {/* Date */}
-                <div>
-                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Date</label>
-                  <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
-                    <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs sm:text-sm text-gray-900">{formatDate(selectedProblem.createdAt)}</span>
-                  </div>
-                </div>
+            {/* Date */}
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">Date</label>
+              <div className="flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 bg-gray-50 rounded-lg">
+                <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400 flex-shrink-0" />
+                <span className="text-xs sm:text-sm text-gray-900">{formatDate(selectedProblem.createdAt)}</span>
               </div>
             </div>
           </div>
-        </>,
-        document.body
-      )}
+        ) : null}
+      </DashboardModal>
     </div>
   );
 }
