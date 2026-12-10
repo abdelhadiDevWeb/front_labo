@@ -1,6 +1,10 @@
 import { Calendar, Megaphone, Package, Radio, Video } from "lucide-react";
 import type { SubscriptionType } from "@/lib/api";
-import { isFullSupplierRole, isLiveSupplierRole } from "@/lib/user-roles";
+import {
+  isFullSupplierRole,
+  isLiveSupplierRole,
+  isServicesSupplierRole,
+} from "@/lib/user-roles";
 
 export const formatPlanDuration = (days: number) => {
   if (days >= 30 && days % 30 === 0) {
@@ -32,7 +36,7 @@ export function PlanMaxProductsInfo({
   role,
 }: {
   plan: PlanLike;
-  role: "supplier" | "client" | "supplier_Onlylive";
+  role: "supplier" | "client" | "supplier_Onlylive" | "supplier_services";
 }) {
   if (isLiveSupplierRole(role)) {
     const lives = plan.max_lives;
@@ -60,15 +64,23 @@ export function PlanMaxProductsInfo({
     );
   }
 
-  if (!isFullSupplierRole(role) || plan.max_products == null) return null;
+  if (
+    (!isFullSupplierRole(role) && !isServicesSupplierRole(role)) ||
+    plan.max_products == null
+  ) {
+    return null;
+  }
   const max = plan.max_products;
+  const servicesOnly = isServicesSupplierRole(role);
   return (
     <div className="flex items-start gap-2 text-gray-700 text-sm">
       <Package className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
       <span>
         {max === 0
           ? "Aucune annonce incluse"
-          : `Jusqu'à ${max} annonce${max > 1 ? "s" : ""} (produits, machines et services)`}
+          : servicesOnly
+            ? `Jusqu'à ${max} service${max > 1 ? "s" : ""}`
+            : `Jusqu'à ${max} annonce${max > 1 ? "s" : ""} (produits, machines et services)`}
       </span>
     </div>
   );

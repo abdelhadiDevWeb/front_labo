@@ -4,12 +4,18 @@ import { Suspense, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import ChooseSubscriptionContent from "@/components/ChooseSubscriptionContent";
 import { getSessionRole, getSupplierOnboardingProfile } from "@/lib/api";
-import { isLiveSupplierRole } from "@/lib/user-roles";
+import { isLiveSupplierRole, isServicesSupplierRole } from "@/lib/user-roles";
+
+type SupplierChooseRole = "supplier" | "supplier_Onlylive" | "supplier_services";
+
+const resolveSupplierRole = (role: string | undefined | null): SupplierChooseRole => {
+  if (isLiveSupplierRole(role)) return "supplier_Onlylive";
+  if (isServicesSupplierRole(role)) return "supplier_services";
+  return "supplier";
+};
 
 function SupplierChooseSubscriptionInner() {
-  const [role, setRole] = useState<"supplier" | "supplier_Onlylive" | null>(
-    null
-  );
+  const [role, setRole] = useState<SupplierChooseRole | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -20,9 +26,7 @@ function SupplierChooseSubscriptionInner() {
       if (cancelled) return;
 
       if (session?.role) {
-        setRole(
-          isLiveSupplierRole(session.role) ? "supplier_Onlylive" : "supplier"
-        );
+        setRole(resolveSupplierRole(session.role));
         return;
       }
 
@@ -30,11 +34,7 @@ function SupplierChooseSubscriptionInner() {
       if (cancelled) return;
 
       if (profile.success && profile.data?.role) {
-        setRole(
-          isLiveSupplierRole(profile.data.role)
-            ? "supplier_Onlylive"
-            : "supplier"
-        );
+        setRole(resolveSupplierRole(profile.data.role));
         return;
       }
 
@@ -55,6 +55,7 @@ function SupplierChooseSubscriptionInner() {
   }
 
   const isLive = role === "supplier_Onlylive";
+  const isServices = role === "supplier_services";
 
   return (
     <ChooseSubscriptionContent
@@ -65,7 +66,9 @@ function SupplierChooseSubscriptionInner() {
       pageSubtitle={
         isLive
           ? "Sélectionnez l'offre live qui correspond à votre activité de créateur"
-          : "Sélectionnez l'offre qui correspond à votre activité de fournisseur"
+          : isServices
+            ? "Sélectionnez l'offre réservée aux fournisseurs de services"
+            : "Sélectionnez l'offre qui correspond à votre activité de fournisseur"
       }
       documentLabel="documents"
     />

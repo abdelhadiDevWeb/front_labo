@@ -31,6 +31,11 @@ import {
   stopMediaStream,
   type CallMedia,
 } from "@/lib/webrtc";
+import {
+  getReactNativeWebView,
+  isAllowedPostMessageOrigin,
+  postMessageToNative,
+} from "@/lib/security";
 import CallOverlay from "@/components/call/CallOverlay";
 import CallPermissionsPrompt from "@/components/call/CallPermissionsPrompt";
 
@@ -129,6 +134,23 @@ export function CallProvider({ children }: { children: ReactNode }) {
     handlingOfferRef.current = false;
   }, []);
 
+  const notifyNativeCallEnded = useCallback(() => {
+    postMessageToNative({ type: "CALL_ENDED" });
+  }, []);
+
+  const notifyNativeIncoming = useCallback(
+    (payload: { callId: string; media: CallMedia; callerName: string }) => {
+      postMessageToNative({
+        type: "INCOMING_CALL",
+        callId: payload.callId,
+        media: payload.media,
+        callerName: payload.callerName,
+        appName: "Dz Labmarket",
+      });
+    },
+    []
+  );
+
   const resetCallState = useCallback(
     (message?: string) => {
       cleanupMedia();
@@ -140,8 +162,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setMuted(false);
       setCameraOff(false);
       setError(message || null);
+      notifyNativeCallEnded();
     },
-    [cleanupMedia]
+    [cleanupMedia, notifyNativeCallEnded]
   );
 
   const clearError = useCallback(() => setError(null), []);
@@ -204,6 +227,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       localRef.current = null;
     }
     const stream = await getMediaStream(callMedia);
+    for (const track of stream.getAudioTracks()) track.enabled = true;
     localRef.current = stream;
     setLocalStream(stream);
     setCameraOff(
@@ -224,10 +248,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         if (pc.getSenders().length === 0) {
           attachLocalTracks(pc, stream);
         }
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: callMedia === "video",
-        });
+        const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         const ready = await waitForRealtime(8000);
         if (!ready) {
@@ -356,6 +377,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
       phaseRef.current = "connecting";
       setPhase("connecting");
+      // Dismiss native full-screen incoming UI if it was showing.
+      notifyNativeCallEnded();
       const pc = await ensurePeerConnection(callIdRef.current);
       if (pc.getSenders().length === 0) {
         attachLocalTracks(pc, stream);
@@ -372,7 +395,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
       resetCallState(message);
     }
-  }, [ensurePeerConnection, prepareLocalMedia, resetCallState]);
+  }, [
+    ensurePeerConnection,
+    notifyNativeCallEnded,
+    prepareLocalMedia,
+    resetCallState,
+  ]);
 
   const rejectCall = useCallback(() => {
     const callId = callIdRef.current;
@@ -400,7 +428,44 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (mediaRef.current !== "video") return;
     setCameraOff((prev) => {
       const next = !prev;
-      setTrackEnabled(localRef.current, "video", !next);
+      const stream = localRef.current;
+      const hasVideo = Boolean(stream?.getVideoTracks().length);
+      if (!hasVideo && !next) {
+        // Re-acquire camera if we fell back to audio-only earlier.
+        void (async () => {
+          try {
+            const cam = await navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: "user",
+                width: { ideal: 640, max: 960 },
+                height: { ideal: 480, max: 720 },
+                frameRate: { ideal: 24, max: 30 },
+              },
+              audio: false,
+            });
+            const track = cam.getVideoTracks()[0];
+            if (!track) return;
+            if (localRef.current) {
+              localRef.current.addTrack(track);
+              setLocalStream(new MediaStream(localRef.current.getTracks()));
+            } else {
+              localRef.current = cam;
+              setLocalStream(cam);
+            }
+            const pc = pcRef.current;
+            if (pc) {
+              const sender = pc.getSenders().find((s) => s.track?.kind === "video");
+              if (sender) void sender.replaceTrack(track);
+              else if (localRef.current) pc.addTrack(track, localRef.current);
+            }
+            setCameraOff(false);
+          } catch {
+            setCameraOff(true);
+          }
+        })();
+        return prev;
+      }
+      setTrackEnabled(stream, "video", !next);
       return next;
     });
   }, []);
@@ -447,6 +512,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         setPeer(payload.caller);
         setPhase("incoming");
         setError(null);
+        notifyNativeIncoming({
+          callId: payload.callId,
+          media: mediaRef.current,
+          callerName: payload.caller?.name || "Correspondant",
+        });
       },
       "call:ringing": (raw) => {
         const payload = raw as InvitePayload;
@@ -603,10 +673,45 @@ export function CallProvider({ children }: { children: ReactNode }) {
     enabled,
     ensurePeerConnection,
     flushCandidates,
+    notifyNativeIncoming,
     prepareLocalMedia,
     resetCallState,
     startAsCaller,
   ]);
+
+  // Native app Accept / Reject from the system-style incoming call screen.
+  useEffect(() => {
+    if (!enabled || !getReactNativeWebView()) return;
+
+    const onMessage = (event: Event) => {
+      const messageEvent = event as MessageEvent;
+      const origin =
+        typeof messageEvent.origin === "string" ? messageEvent.origin : "";
+      if (!isAllowedPostMessageOrigin(origin)) return;
+      try {
+        const raw = messageEvent.data;
+        const message = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (!message || typeof message !== "object") return;
+        if (message.type === "NATIVE_CALL_ACCEPT") {
+          if (phaseRef.current === "incoming") void acceptCall();
+          return;
+        }
+        if (message.type === "NATIVE_CALL_REJECT") {
+          if (phaseRef.current === "incoming") rejectCall();
+          return;
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    document.addEventListener("message", onMessage as EventListener);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      document.removeEventListener("message", onMessage as EventListener);
+    };
+  }, [acceptCall, enabled, rejectCall]);
 
   useEffect(() => () => cleanupMedia(), [cleanupMedia]);
 

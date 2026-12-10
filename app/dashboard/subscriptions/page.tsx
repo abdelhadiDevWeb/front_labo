@@ -19,6 +19,7 @@ import {
   Tag,
   FileText,
   Eye,
+  EyeOff,
   Clock,
   Megaphone,
   Sparkles,
@@ -30,9 +31,10 @@ import {
   FlaskConical,
   Truck,
   Video,
+  Wrench,
   ArrowUpCircle,
 } from "lucide-react";
-import { isLiveSupplierRole } from "@/lib/user-roles";
+import { isLiveSupplierRole, isServicesSupplierRole } from "@/lib/user-roles";
 import ExpandableValue from "@/components/ExpandableValue";
 import {
   getUsersForSubscription,
@@ -116,6 +118,8 @@ export default function SubscriptionsPage() {
     price: 0,
     sponsorsPerMonth: 0,
     sponsorDurationHours: 48,
+    isPublic: true,
+    canSeeAllLabs: false,
   });
 
   const [updateTypeFormData, setUpdateTypeFormData] = useState<UpdateSubscriptionTypeData>({
@@ -126,6 +130,8 @@ export default function SubscriptionsPage() {
     price: 0,
     sponsorsPerMonth: 0,
     sponsorDurationHours: 48,
+    isPublic: true,
+    canSeeAllLabs: false,
   });
 
   const emptyCreateTypeForm = (): Omit<
@@ -139,6 +145,8 @@ export default function SubscriptionsPage() {
     price: 0,
     sponsorsPerMonth: 0,
     sponsorDurationHours: 48,
+    isPublic: true,
+    canSeeAllLabs: false,
   });
 
   // Kept as text so the admin must type a value (an implicit 0 would block suppliers).
@@ -358,6 +366,7 @@ export default function SubscriptionsPage() {
     const audience = t.type ?? "supplier";
     if (selectedUser?.role === "client") return audience === "labo";
     if (isLiveSupplierRole(selectedUser?.role)) return audience === "live_creator";
+    if (isServicesSupplierRole(selectedUser?.role)) return audience === "supplier_services";
     return audience === "supplier";
   });
 
@@ -427,6 +436,7 @@ export default function SubscriptionsPage() {
 
       // Convert months to days if needed
       const timeInDays = durationUnit === "months" ? durationMonths * 30 : createTypeFormData.time;
+      const isSupplierPlan = createTypeFormData.type === "supplier";
       const formDataToSend: CreateSubscriptionTypeData = isLabo
         ? {
             type: "labo",
@@ -434,6 +444,8 @@ export default function SubscriptionsPage() {
             description: createTypeFormData.description,
             time: timeInDays,
             price: createTypeFormData.price,
+            isPublic: createTypeFormData.isPublic !== false,
+            canSeeAllLabs: false,
           }
         : isLiveCreator
           ? {
@@ -444,12 +456,20 @@ export default function SubscriptionsPage() {
               price: createTypeFormData.price,
               max_lives: maxLives ?? 0,
               liveDurationMinutes: liveMinutes ?? 60,
+              isPublic: true,
+              canSeeAllLabs: false,
             }
           : {
               ...createTypeFormData,
               time: timeInDays,
               sponsorDurationHours: sponsors > 0 ? hours : 0,
               max_products: maxProducts ?? undefined,
+              isPublic: isSupplierPlan
+                ? createTypeFormData.isPublic !== false
+                : true,
+              canSeeAllLabs: isSupplierPlan
+                ? Boolean(createTypeFormData.canSeeAllLabs)
+                : false,
             };
 
       const result = await createSubscriptionType(formDataToSend);
@@ -520,6 +540,7 @@ export default function SubscriptionsPage() {
 
       // Convert months to days if needed
       const timeInDays = updateDurationUnit === "months" ? updateDurationMonths * 30 : getUpdateTimeValue();
+      const isSupplierPlan = updateTypeFormData.type === "supplier";
       const formDataToSend: UpdateSubscriptionTypeData = isLabo
         ? {
             type: "labo",
@@ -527,6 +548,8 @@ export default function SubscriptionsPage() {
             description: updateTypeFormData.description,
             time: timeInDays,
             price: updateTypeFormData.price,
+            isPublic: updateTypeFormData.isPublic !== false,
+            canSeeAllLabs: false,
           }
         : isLiveCreator
           ? {
@@ -537,12 +560,20 @@ export default function SubscriptionsPage() {
               price: updateTypeFormData.price,
               max_lives: maxLives ?? 0,
               liveDurationMinutes: liveMinutes ?? 60,
+              isPublic: true,
+              canSeeAllLabs: false,
             }
           : {
               ...updateTypeFormData,
               time: timeInDays,
               sponsorDurationHours: sponsors > 0 ? hours : 0,
               max_products: maxProducts ?? undefined,
+              isPublic: isSupplierPlan
+                ? updateTypeFormData.isPublic !== false
+                : true,
+              canSeeAllLabs: isSupplierPlan
+                ? Boolean(updateTypeFormData.canSeeAllLabs)
+                : false,
             };
 
       const result = await updateSubscriptionType(selectedType.id, formDataToSend);
@@ -602,6 +633,8 @@ export default function SubscriptionsPage() {
       price: type.price,
       sponsorsPerMonth: type.sponsorsPerMonth ?? 0,
       sponsorDurationHours: type.sponsorDurationHours ?? 48,
+      isPublic: type.isPublic !== false,
+      canSeeAllLabs: Boolean(type.canSeeAllLabs),
     };
     setUpdateMaxProducts(type.max_products != null ? String(type.max_products) : "");
     setUpdateMaxLives(type.max_lives != null ? String(type.max_lives) : "");
@@ -729,7 +762,10 @@ export default function SubscriptionsPage() {
 
   const clients = filteredUsers.filter((user) => user.role === "client");
   const suppliers = filteredUsers.filter(
-    (user) => user.role === "supplier" || isLiveSupplierRole(user.role)
+    (user) =>
+      user.role === "supplier" ||
+      isLiveSupplierRole(user.role) ||
+      isServicesSupplierRole(user.role)
   );
 
   // Helper function to check if user has expired subscriptions
@@ -1199,6 +1235,7 @@ export default function SubscriptionsPage() {
       )}
 
       <SubscriptionRequestsPanel
+        plans={subscriptionTypes}
         onChanged={async () => {
           await loadData();
           await notifyPendingUsersUpdated();
@@ -1540,21 +1577,59 @@ export default function SubscriptionsPage() {
                       </div>
                       <div>
                         <h4 className="font-semibold text-gray-900">{type.name}</h4>
-                        <span
-                          className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
-                            type.type === "labo"
-                              ? "bg-cyan-100 text-cyan-800"
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              type.type === "labo"
+                                ? "bg-cyan-100 text-cyan-800"
+                                : type.type === "live_creator"
+                                  ? "bg-rose-100 text-rose-800"
+                                  : type.type === "supplier_services"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-blue-100 text-blue-800"
+                            }`}
+                          >
+                            {type.type === "labo"
+                              ? "Laboratoire"
                               : type.type === "live_creator"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-blue-100 text-blue-800"
-                          }`}
-                        >
-                          {type.type === "labo"
-                            ? "Laboratoire"
-                            : type.type === "live_creator"
-                              ? "Créateur live"
-                              : "Fournisseur"}
-                        </span>
+                                ? "Créateur live"
+                                : type.type === "supplier_services"
+                                  ? "Fournisseur services"
+                                  : "Fournisseur"}
+                          </span>
+                          {(type.type === "labo" || type.type === "supplier") && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                type.isPublic === false
+                                  ? "bg-slate-800 text-white"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {type.isPublic === false ? (
+                                <>
+                                  <EyeOff className="w-3 h-3" />
+                                  Privé
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3 h-3" />
+                                  Public
+                                </>
+                              )}
+                            </span>
+                          )}
+                          {type.type === "supplier" && (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                type.canSeeAllLabs
+                                  ? "bg-indigo-100 text-indigo-800"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              {type.canSeeAllLabs ? "Labs visibles" : "Labs masqués"}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1592,12 +1667,14 @@ export default function SubscriptionsPage() {
                     {type.max_products != null ? (
                       <div className="flex items-center gap-2 text-sm text-gray-600">
                         <Package className="w-4 h-4" />
-                        Produits max&nbsp;: {type.max_products}
+                        {type.type === "supplier_services" ? "Services max" : "Produits max"}
+                        &nbsp;: {type.max_products}
                       </div>
                     ) : (
                       <div className="flex items-center gap-2 text-sm text-amber-700 font-medium">
                         <Package className="w-4 h-4" />
-                        Produits max&nbsp;: non défini (modifiez le type)
+                        {type.type === "supplier_services" ? "Services max" : "Produits max"}
+                        &nbsp;: non défini (modifiez le type)
                       </div>
                     )}
                     <div className="flex items-center gap-2 text-sm text-gray-600">
@@ -2104,6 +2181,57 @@ export default function SubscriptionsPage() {
                           className="w-full px-4 py-3.5 text-base border border-gray-200 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none shadow-sm"
                         />
                       </div>
+                      {(createTypeFormData.type === "labo" ||
+                        createTypeFormData.type === "supplier") && (
+                        <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4 space-y-3">
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={createTypeFormData.isPublic !== false}
+                              onChange={(e) =>
+                                setCreateTypeFormData({
+                                  ...createTypeFormData,
+                                  isPublic: e.target.checked,
+                                })
+                              }
+                              className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-900">
+                                Afficher au public
+                              </span>
+                              <span className="block text-xs text-gray-600 mt-0.5">
+                                Si coché, le plan apparaît dans les options d&apos;inscription / choix
+                                d&apos;abonnement. Sinon, seul l&apos;admin peut l&apos;attribuer.
+                              </span>
+                            </span>
+                          </label>
+                          {createTypeFormData.type === "supplier" && (
+                            <label className="flex items-start gap-3 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(createTypeFormData.canSeeAllLabs)}
+                                onChange={(e) =>
+                                  setCreateTypeFormData({
+                                    ...createTypeFormData,
+                                    canSeeAllLabs: e.target.checked,
+                                  })
+                                }
+                                className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span>
+                                <span className="block text-sm font-semibold text-gray-900">
+                                  Voir tous les laboratoires
+                                </span>
+                                <span className="block text-xs text-gray-600 mt-0.5">
+                                  Si oui, le fournisseur voit la page Clients (tous les labs) et peut
+                                  leur envoyer un message.
+                                </span>
+                              </span>
+                            </label>
+                          )}
+                        </div>
+                      )}
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-2">
                           Description
@@ -2278,7 +2406,9 @@ export default function SubscriptionsPage() {
                     <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-cyan-50 p-5 space-y-3">
                       <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wide flex items-center gap-2">
                         <Package className="w-4 h-4 text-blue-600" />
-                        Produits max
+                        {createTypeFormData.type === "supplier_services"
+                          ? "Services max"
+                          : "Produits max"}
                       </h4>
                       <div>
                         <label className="block text-xs font-semibold text-gray-700 mb-1.5">
@@ -2296,8 +2426,9 @@ export default function SubscriptionsPage() {
                         />
                       </div>
                       <p className="text-xs text-blue-800/80 leading-relaxed">
-                        Nombre total de produits, machines et services qu&apos;un fournisseur peut publier avec cet
-                        abonnement. 0 = aucune annonce autorisée.
+                        {createTypeFormData.type === "supplier_services"
+                          ? "Nombre de services qu'un fournisseur services peut publier avec cet abonnement. 0 = aucune annonce autorisée."
+                          : "Nombre total de produits, machines et services qu'un fournisseur peut publier avec cet abonnement. 0 = aucune annonce autorisée."}
                       </p>
                     </div>
 
@@ -2397,8 +2528,15 @@ export default function SubscriptionsPage() {
                   ) : (
                     <>
                       <span className="inline-flex items-center gap-2 text-emerald-800">
-                        <Package className="w-4 h-4" />
-                        {createMaxProducts.trim() !== "" ? createMaxProducts : "?"} produit(s) max
+                        {createTypeFormData.type === "supplier_services" ? (
+                          <Wrench className="w-4 h-4" />
+                        ) : (
+                          <Package className="w-4 h-4" />
+                        )}
+                        {createMaxProducts.trim() !== "" ? createMaxProducts : "?"}{" "}
+                        {createTypeFormData.type === "supplier_services"
+                          ? "service(s) max"
+                          : "produit(s) max"}
                       </span>
                       <span className="inline-flex items-center gap-2 text-purple-800">
                         <Megaphone className="w-4 h-4" />
@@ -2501,6 +2639,56 @@ export default function SubscriptionsPage() {
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 text-sm sm:text-base border-2 border-gray-200 rounded-lg sm:rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none resize-none"
                 />
               </div>
+              {(updateTypeFormData.type === "labo" ||
+                updateTypeFormData.type === "supplier") && (
+                <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 sm:p-4 space-y-3">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={updateTypeFormData.isPublic !== false}
+                      onChange={(e) =>
+                        setUpdateTypeFormData({
+                          ...updateTypeFormData,
+                          isPublic: e.target.checked,
+                        })
+                      }
+                      className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-gray-900">
+                        Afficher au public
+                      </span>
+                      <span className="block text-xs text-gray-600 mt-0.5">
+                        Si décoché, le plan n&apos;apparaît plus aux utilisateurs. L&apos;admin peut
+                        toujours l&apos;attribuer.
+                      </span>
+                    </span>
+                  </label>
+                  {updateTypeFormData.type === "supplier" && (
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(updateTypeFormData.canSeeAllLabs)}
+                        onChange={(e) =>
+                          setUpdateTypeFormData({
+                            ...updateTypeFormData,
+                            canSeeAllLabs: e.target.checked,
+                          })
+                        }
+                        className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-gray-900">
+                          Voir tous les laboratoires
+                        </span>
+                        <span className="block text-xs text-gray-600 mt-0.5">
+                          Si oui, le fournisseur voit la page Clients et peut messager tous les labs.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
               {updateTypeFormData.type === "live_creator" && (
                 <>
                   <div>
@@ -2540,7 +2728,10 @@ export default function SubscriptionsPage() {
               <>
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-gray-700 mb-1.5 sm:mb-2">
-                  Produits max <span className="text-red-500">*</span>
+                  {updateTypeFormData.type === "supplier_services"
+                    ? "Services max"
+                    : "Produits max"}{" "}
+                  <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="number"
@@ -2925,6 +3116,12 @@ const PLAN_AUDIENCE_OPTIONS: {
   icon: typeof Truck;
 }[] = [
   { value: "supplier", label: "Fournisseur", hint: "Prix, durée, produits max et sponsors", icon: Truck },
+  {
+    value: "supplier_services",
+    label: "Fournisseur services",
+    hint: "Prix, durée, services max et sponsors — vente de services uniquement",
+    icon: Wrench,
+  },
   { value: "labo", label: "Laboratoire", hint: "Prix et durée uniquement", icon: FlaskConical },
   {
     value: "live_creator",

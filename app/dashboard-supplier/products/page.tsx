@@ -49,6 +49,7 @@ import {
   deleteService,
   setCatalogItemRecommended,
   getPublicCategories,
+  getSessionRole,
   Product,
   UniqueDataItem,
   HistoryXlsRecord,
@@ -65,6 +66,7 @@ import {
   verifySponsorProductPayment,
   resumeSponsorPayment,
 } from "@/lib/api";
+import { isServicesSupplierRole } from "@/lib/user-roles";
 import { validateCheckoutUrl } from "@/lib/security";
 import { getMediaUrl } from "@/lib/media-url";
 import { isFicheTechniquePdfValue } from "@/lib/fiche-technique-url";
@@ -270,6 +272,7 @@ function ProductsPageContent() {
   const [filterSousCategory, setFilterSousCategory] = useState<string>("all");
   const [filterKind, setFilterKind] = useState<"all" | MarketplaceKind>("all");
   const [filterType, setFilterType] = useState<"all" | LaboTypeValue>("all");
+  const [servicesOnly, setServicesOnly] = useState(false);
   const [catalogCategories, setCatalogCategories] = useState<Category[]>([]);
   const [sponsorPlans, setSponsorPlans] = useState<SponsorPlan[]>([]);
   const [sponsorProducts, setSponsorProducts] = useState<SponsorProductRecord[]>([]);
@@ -497,6 +500,15 @@ function ProductsPageContent() {
       try {
         setIsLoading(true);
         setError(null);
+        const session = await getSessionRole();
+        const onlyServices = isServicesSupplierRole(session?.role);
+        setServicesOnly(onlyServices);
+        if (onlyServices) {
+          setFilterKind("service");
+          setFilterXlsType("service");
+          setSponsorItemKind("service");
+        }
+
         const [
           countsResult,
           productsResult,
@@ -506,8 +518,24 @@ function ProductsPageContent() {
           historyResult,
         ] = await Promise.all([
           getSupplierCatalogCounts(),
-          fetchKindPage("product"),
-          fetchKindPage("machine"),
+          onlyServices
+            ? Promise.resolve({
+                success: true as const,
+                items: [] as MarketplaceItem[],
+                nextCursor: null as string | null,
+                hasMore: false,
+                message: undefined as string | undefined,
+              })
+            : fetchKindPage("product"),
+          onlyServices
+            ? Promise.resolve({
+                success: true as const,
+                items: [] as MarketplaceItem[],
+                nextCursor: null as string | null,
+                hasMore: false,
+                message: undefined as string | undefined,
+              })
+            : fetchKindPage("machine"),
           fetchKindPage("service"),
           getPublicCategories(),
           getSupplierHistoryXls(),
@@ -516,6 +544,7 @@ function ProductsPageContent() {
         const fromHistory = { product: 0, machine: 0, service: 0 };
         if (historyResult.success && historyResult.data?.history) {
           for (const row of historyResult.data.history) {
+            if (onlyServices && row.type !== "service") continue;
             if (row.type === "product" || row.type === "machine" || row.type === "service") {
               fromHistory[row.type] += Number(row.itemsCount) || 0;
             }
@@ -528,8 +557,8 @@ function ProductsPageContent() {
 
         // Marché cards = total items from all supplier XLS (API counts + history sum).
         const nextTotals = {
-          product: Math.max(counts.product, fromHistory.product),
-          machine: Math.max(counts.machine, fromHistory.machine),
+          product: onlyServices ? 0 : Math.max(counts.product, fromHistory.product),
+          machine: onlyServices ? 0 : Math.max(counts.machine, fromHistory.machine),
           service: Math.max(counts.service, fromHistory.service),
         };
         setCatalogTotals(nextTotals);
@@ -579,18 +608,30 @@ function ProductsPageContent() {
             : { cursor: null, hasMore: false },
         });
 
-        setMarketplaceItems([...productItems, ...machineItems, ...serviceItems]);
+        setMarketplaceItems(
+          onlyServices
+            ? serviceItems
+            : [...productItems, ...machineItems, ...serviceItems]
+        );
 
         if (categoriesResult.success && categoriesResult.data?.categories) {
           setCatalogCategories(categoriesResult.data.categories);
         }
 
         if (historyResult.success && historyResult.data?.history) {
-          setXlsHistory(historyResult.data.history);
+          setXlsHistory(
+            onlyServices
+              ? historyResult.data.history.filter((row) => row.type === "service")
+              : historyResult.data.history
+          );
         }
         setIsLoadingXlsHistory(false);
 
-        if (!productsResult.success && !machinesResult.success && !servicesResult.success) {
+        if (onlyServices) {
+          if (!servicesResult.success) {
+            setError(servicesResult.message || "Erreur lors du chargement des services");
+          }
+        } else if (!productsResult.success && !machinesResult.success && !servicesResult.success) {
           setError(
             (!productsResult.success && productsResult.message) ||
               (!machinesResult.success && machinesResult.message) ||
@@ -1190,7 +1231,8 @@ function ProductsPageContent() {
   const filterableSousCategories = selectedFilterCategory?.sousCategories ?? [];
 
   const handleFilterKindChange = (value: "all" | MarketplaceKind) => {
-    setFilterKind(value);
+    const next = servicesOnly ? "service" : value;
+    setFilterKind(next);
     setFilterCategory("all");
     setFilterSousCategory("all");
     setFilterType("all");
@@ -1533,11 +1575,15 @@ function ProductsPageContent() {
           <label className="block text-sm font-semibold text-gray-700 mb-2">
             Que voulez-vous mettre en publicité ? <span className="text-red-500">*</span>
           </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className={`grid gap-2 ${servicesOnly ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
             {(
               [
-                { kind: "product" as const, label: "Produit", Icon: FlaskConical },
-                { kind: "machine" as const, label: "Machine", Icon: Cpu },
+                ...(!servicesOnly
+                  ? [
+                      { kind: "product" as const, label: "Produit", Icon: FlaskConical },
+                      { kind: "machine" as const, label: "Machine", Icon: Cpu },
+                    ]
+                  : []),
                 { kind: "service" as const, label: "Service", Icon: Wrench },
                 { kind: "fiche" as const, label: "Fiche", Icon: FileImage },
               ]
@@ -1838,9 +1884,13 @@ function ProductsPageContent() {
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Marché</h1>
+            <h1 className="text-3xl font-bold text-gray-900">
+              {servicesOnly ? "Mes services" : "Marché"}
+            </h1>
             <p className="text-gray-600 mt-1">
-              {kindCounts.all} élément{kindCounts.all > 1 ? "s" : ""} dans votre catalogue
+              {servicesOnly
+                ? `${kindCounts.service} service${kindCounts.service > 1 ? "s" : ""} dans votre catalogue`
+                : `${kindCounts.all} élément${kindCounts.all > 1 ? "s" : ""} dans votre catalogue`}
             </p>
           </div>
           <button
@@ -1848,33 +1898,37 @@ function ProductsPageContent() {
             className="px-6 py-3 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all transform hover:scale-105 shadow-lg hover:shadow-xl flex items-center gap-2"
           >
             <Plus className="w-5 h-5" />
-            <span>Ajouter</span>
+            <span>{servicesOnly ? "Ajouter un service" : "Ajouter"}</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`grid grid-cols-1 gap-3 ${servicesOnly ? "sm:grid-cols-1 max-w-sm" : "sm:grid-cols-3"}`}>
           {(
             [
-              {
-                kind: "product" as MarketplaceKind,
-                label: "Produits",
-                count: kindCounts.product,
-                Icon: FlaskConical,
-                active:
-                  "border-green-500 bg-green-50 ring-2 ring-green-200 text-green-900",
-                idle: "border-green-100 bg-white hover:border-green-300 hover:bg-green-50/60",
-                iconBg: "bg-green-100 text-green-700",
-              },
-              {
-                kind: "machine" as MarketplaceKind,
-                label: "Machines",
-                count: kindCounts.machine,
-                Icon: Cpu,
-                active:
-                  "border-green-500 bg-green-50 ring-2 ring-green-200 text-green-900",
-                idle: "border-green-100 bg-white hover:border-green-300 hover:bg-green-50/60",
-                iconBg: "bg-green-100 text-green-700",
-              },
+              ...(!servicesOnly
+                ? [
+                    {
+                      kind: "product" as MarketplaceKind,
+                      label: "Produits",
+                      count: kindCounts.product,
+                      Icon: FlaskConical,
+                      active:
+                        "border-green-500 bg-green-50 ring-2 ring-green-200 text-green-900",
+                      idle: "border-green-100 bg-white hover:border-green-300 hover:bg-green-50/60",
+                      iconBg: "bg-green-100 text-green-700",
+                    },
+                    {
+                      kind: "machine" as MarketplaceKind,
+                      label: "Machines",
+                      count: kindCounts.machine,
+                      Icon: Cpu,
+                      active:
+                        "border-green-500 bg-green-50 ring-2 ring-green-200 text-green-900",
+                      idle: "border-green-100 bg-white hover:border-green-300 hover:bg-green-50/60",
+                      iconBg: "bg-green-100 text-green-700",
+                    },
+                  ]
+                : []),
               {
                 kind: "service" as MarketplaceKind,
                 label: "Services",
@@ -1892,9 +1946,13 @@ function ProductsPageContent() {
               <button
                 key={kind}
                 type="button"
-                onClick={() =>
-                  handleFilterKindChange(selected ? "all" : kind)
-                }
+                onClick={() => {
+                  if (servicesOnly) {
+                    handleFilterKindChange("service");
+                    return;
+                  }
+                  handleFilterKindChange(selected ? "all" : kind);
+                }}
                 className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left transition-all ${
                   selected ? active : idle
                 }`}
@@ -1950,10 +2008,11 @@ function ProductsPageContent() {
                     setFilterXlsType(e.target.value as "all" | MarketplaceKind)
                   }
                   className="w-full pl-9 pr-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none appearance-none bg-white"
+                  disabled={servicesOnly}
                 >
-                  <option value="all">Tous les types</option>
-                  <option value="product">Produits</option>
-                  <option value="machine">Machines</option>
+                  {!servicesOnly && <option value="all">Tous les types</option>}
+                  {!servicesOnly && <option value="product">Produits</option>}
+                  {!servicesOnly && <option value="machine">Machines</option>}
                   <option value="service">Services</option>
                 </select>
               </div>
@@ -2039,10 +2098,15 @@ function ProductsPageContent() {
                 handleFilterKindChange(e.target.value as "all" | MarketplaceKind)
               }
               className="w-full pl-10 pr-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none transition-all appearance-none bg-white cursor-pointer"
+              disabled={servicesOnly}
             >
-              <option value="all">Tous ({kindCounts.all})</option>
-              <option value="product">Produits ({kindCounts.product})</option>
-              <option value="machine">Machines ({kindCounts.machine})</option>
+              {!servicesOnly && <option value="all">Tous ({kindCounts.all})</option>}
+              {!servicesOnly && (
+                <option value="product">Produits ({kindCounts.product})</option>
+              )}
+              {!servicesOnly && (
+                <option value="machine">Machines ({kindCounts.machine})</option>
+              )}
               <option value="service">Services ({kindCounts.service})</option>
             </select>
           </div>
@@ -2133,11 +2197,17 @@ function ProductsPageContent() {
             <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-12 text-center">
               <Package className="w-16 h-16 text-gray-400 mx-auto mb-4" />
               <h3 className="text-xl font-semibold text-gray-900 mb-2">
-                {kindCounts.all === 0 ? "MarketPlace vide" : "Aucun résultat"}
+                {kindCounts.all === 0
+                  ? servicesOnly
+                    ? "Aucun service"
+                    : "MarketPlace vide"
+                  : "Aucun résultat"}
               </h3>
               <p className="text-gray-600 mb-6">
                 {kindCounts.all === 0
-                  ? "Ajoutez des produits, machines ou services pour les voir ici"
+                  ? servicesOnly
+                    ? "Ajoutez des services pour les voir ici"
+                    : "Ajoutez des produits, machines ou services pour les voir ici"
                   : "Essayez de modifier vos filtres de recherche"}
               </p>
               {kindCounts.all === 0 && (
@@ -2145,7 +2215,7 @@ function ProductsPageContent() {
                   onClick={() => router.push("/dashboard-supplier/add-product")}
                   className="px-6 py-3 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all transform hover:scale-105 shadow-lg"
                 >
-                  Ajouter
+                  {servicesOnly ? "Ajouter un service" : "Ajouter"}
                 </button>
               )}
             </div>

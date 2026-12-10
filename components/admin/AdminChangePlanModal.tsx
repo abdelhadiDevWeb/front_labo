@@ -16,7 +16,7 @@ import {
   type Subscription,
   type SubscriptionType,
 } from "@/lib/api";
-import { isLiveSupplierRole } from "@/lib/user-roles";
+import { isLiveSupplierRole, isServicesSupplierRole } from "@/lib/user-roles";
 import {
   PlanMaxProductsInfo,
   PlanSponsorInfo,
@@ -53,6 +53,7 @@ export default function AdminChangePlanModal({
       const audience = t.type ?? "supplier";
       if (role === "client") return audience === "labo";
       if (isLiveSupplierRole(role)) return audience === "live_creator";
+      if (isServicesSupplierRole(role)) return audience === "supplier_services";
       return audience === "supplier";
     });
   }, [plans, user?.role]);
@@ -139,12 +140,18 @@ export default function AdminChangePlanModal({
               {availablePlans.map((plan) => {
                 const isCurrent =
                   plan.name.trim().toLowerCase() === currentType.trim().toLowerCase();
-                const featureRole: "supplier" | "client" | "supplier_Onlylive" =
+                const featureRole:
+                  | "supplier"
+                  | "client"
+                  | "supplier_Onlylive"
+                  | "supplier_services" =
                   user?.role === "client"
                     ? "client"
                     : isLiveSupplierRole(user?.role)
                       ? "supplier_Onlylive"
-                      : "supplier";
+                      : isServicesSupplierRole(user?.role)
+                        ? "supplier_services"
+                        : "supplier";
                 return (
                   <div
                     key={plan.id}
@@ -155,9 +162,14 @@ export default function AdminChangePlanModal({
                         : "border-gray-200 hover:border-blue-300 hover:shadow-lg"
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-3">
+                    <div className="flex items-center gap-2 mb-3 flex-wrap">
                       <Sparkles className="w-5 h-5 text-blue-600" />
                       <h3 className="text-xl font-bold text-gray-900">{plan.name}</h3>
+                      {plan.isPublic === false && (
+                        <span className="text-[11px] font-bold uppercase tracking-wide bg-slate-800 text-white px-2 py-0.5 rounded-md">
+                          Privé
+                        </span>
+                      )}
                       {isCurrent && (
                         <span className="ml-auto text-[11px] font-bold uppercase tracking-wide bg-gray-200 text-gray-600 px-2 py-0.5 rounded-md">
                           Plan actuel

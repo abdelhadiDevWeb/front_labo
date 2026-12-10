@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AtSign, Loader2 } from "lucide-react";
 import {
   searchSupportMentions,
@@ -25,6 +26,13 @@ type Props = {
 type MentionQuery = {
   start: number;
   query: string;
+};
+
+type ListPosition = {
+  left: number;
+  width: number;
+  bottom: number;
+  maxHeight: number;
 };
 
 function findActiveMention(text: string, cursor: number): MentionQuery | null {
@@ -55,11 +63,14 @@ export default function SupportMentionTextarea({
 }: Props) {
   const listId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [mention, setMention] = useState<MentionQuery | null>(null);
   const [users, setUsers] = useState<SupportMentionUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [open, setOpen] = useState(false);
+  const [listPos, setListPos] = useState<ListPosition | null>(null);
+  const [mounted, setMounted] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
 
@@ -84,6 +95,40 @@ export default function SupportMentionTextarea({
     },
     []
   );
+
+  const updateListPosition = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const gap = 8;
+    const spaceAbove = Math.max(120, rect.top - gap);
+    const maxHeight = Math.min(360, spaceAbove);
+    setListPos({
+      left: Math.max(8, rect.left),
+      width: Math.min(rect.width, window.innerWidth - 16),
+      bottom: window.innerHeight - rect.top + gap,
+      maxHeight,
+    });
+  }, []);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setListPos(null);
+      return;
+    }
+    updateListPosition();
+    const onReposition = () => updateListPosition();
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
+    return () => {
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
+    };
+  }, [open, value, users.length, loading, updateListPosition]);
 
   useEffect(() => {
     if (!mention) return;
@@ -118,6 +163,12 @@ export default function SupportMentionTextarea({
     if (!mentionedUserId) return;
     // Keep mention id as long as message still has an @ token; backend resolves by id
   }, [mentionedUserId, value]);
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const active = listRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
+    active?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, users]);
 
   const applyMention = (user: SupportMentionUser) => {
     const el = textareaRef.current;
@@ -176,6 +227,65 @@ export default function SupportMentionTextarea({
     }
   };
 
+  const dropdown =
+    open && mounted && listPos
+      ? createPortal(
+          <div
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            style={{
+              position: "fixed",
+              left: listPos.left,
+              width: listPos.width,
+              bottom: listPos.bottom,
+              maxHeight: listPos.maxHeight,
+              zIndex: 10050,
+            }}
+            className="overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-2xl"
+          >
+            <div className="sticky top-0 border-b border-gray-100 bg-gray-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+              {listTitle}
+              {mention?.query ? ` · « ${mention.query} »` : ""}
+            </div>
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-gray-500">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Recherche…
+              </div>
+            ) : users.length === 0 ? (
+              <div className="px-3 py-4 text-sm text-gray-500">{emptyLabel}</div>
+            ) : (
+              <ul className="py-1">
+                {users.map((user, index) => (
+                  <li key={user.id}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index === activeIndex}
+                      className={`flex w-full flex-col items-start gap-0.5 px-3 py-2.5 text-left transition-colors ${
+                        index === activeIndex ? "bg-blue-50" : "hover:bg-gray-50"
+                      }`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => applyMention(user)}
+                      onMouseEnter={() => setActiveIndex(index)}
+                    >
+                      <span className="text-sm font-medium text-gray-900">{user.name}</span>
+                      {user.email ? (
+                        <span className="text-xs text-gray-500 truncate max-w-full">
+                          {user.email}
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <div className="relative">
       <textarea
@@ -203,50 +313,7 @@ export default function SupportMentionTextarea({
         <AtSign className="w-3.5 h-3.5 shrink-0" />
         <span>{hint}</span>
       </p>
-
-      {open && (
-        <div
-          id={listId}
-          role="listbox"
-          className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg"
-        >
-          <div className="sticky top-0 border-b border-gray-100 bg-gray-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-            {listTitle}
-            {mention?.query ? ` · « ${mention.query} »` : ""}
-          </div>
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-gray-500">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Recherche…
-            </div>
-          ) : users.length === 0 ? (
-            <div className="px-3 py-4 text-sm text-gray-500">{emptyLabel}</div>
-          ) : (
-            <ul className="py-1">
-              {users.map((user, index) => (
-                <li key={user.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className={`flex w-full flex-col items-start gap-0.5 px-3 py-2.5 text-left transition-colors ${
-                      index === activeIndex ? "bg-blue-50" : "hover:bg-gray-50"
-                    }`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyMention(user)}
-                    onMouseEnter={() => setActiveIndex(index)}
-                  >
-                    <span className="text-sm font-medium text-gray-900">{user.name}</span>
-                    {user.email ? (
-                      <span className="text-xs text-gray-500 truncate max-w-full">{user.email}</span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {dropdown}
     </div>
   );
 }

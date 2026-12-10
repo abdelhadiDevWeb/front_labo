@@ -678,22 +678,32 @@ html[data-lab-nav] .app-action-bar {
   }
 }
 
+/* Seamless infinite loop: track content must be duplicated exactly once (2 equal halves). */
 @keyframes marquee-rtl {
-  0% {
-    transform: translateX(0);
+  from {
+    transform: translate3d(0, 0, 0);
   }
-  100% {
-    transform: translateX(-50%);
+  to {
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
 .sponsored-marquee-track {
-  animation: marquee-rtl linear infinite;
+  display: flex;
   width: max-content;
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: marquee-rtl linear infinite;
 }
 
 .sponsored-marquee-track:hover {
   animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sponsored-marquee-track {
+    animation: none;
+  }
 }
 
 /* Grid pattern background */

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { FlaskConical, Mail, Lock, Eye, EyeOff, User, Phone, Building2, AlertCircle, CheckCircle, Video } from "lucide-react";
+import { FlaskConical, Mail, Lock, Eye, EyeOff, User, Phone, Building2, AlertCircle, CheckCircle, Video, Wrench } from "lucide-react";
 import { registerClient, loginClient, apiFetch, getPublicPolicies } from "@/lib/api";
 import { validateStrongPassword } from "@/lib/password-validation";
 import { getApiUrl, parseResponseJson } from "@/lib/api-config";
@@ -27,7 +27,7 @@ const LocationPicker = dynamic(() => import("@/components/LocationPicker"), {
 });
 
 type UserType = "supplier" | "client";
-type SupplierKind = "supplier" | "supplier_Onlylive";
+type SupplierKind = "supplier" | "supplier_Onlylive" | "supplier_services";
 
 const normalizePhoneInput = (phone: string): string =>
   phone.replace(/[\s().-]/g, "").trim();
@@ -54,8 +54,13 @@ function RegisterPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialType = searchParams.get("type") === "supplier" ? "supplier" : "client";
+  const kindParam = searchParams.get("kind");
   const initialSupplierKind: SupplierKind =
-    searchParams.get("kind") === "live" ? "supplier_Onlylive" : "supplier";
+    kindParam === "live"
+      ? "supplier_Onlylive"
+      : kindParam === "services"
+        ? "supplier_services"
+        : "supplier";
   const [userType, setUserType] = useState<UserType>(initialType);
   const [supplierKind, setSupplierKind] = useState<SupplierKind>(initialSupplierKind);
   const [showPassword, setShowPassword] = useState(false);
@@ -474,7 +479,7 @@ function RegisterPageContent() {
             <form className="space-y-4 sm:space-y-5" onSubmit={handleSupplierSubmit}>
             <div className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 space-y-2">
               <p className="text-sm font-semibold text-gray-800">Type de fournisseur</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSupplierKind("supplier")}
@@ -490,6 +495,23 @@ function RegisterPageContent() {
                       Fournisseur
                     </span>
                     <span className="block text-xs text-gray-500">Catalogue, commandes, boutique</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSupplierKind("supplier_services")}
+                  className={`flex items-start gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition-colors ${
+                    supplierKind === "supplier_services"
+                      ? "border-amber-600 bg-amber-50"
+                      : "border-gray-200 bg-white hover:border-amber-300"
+                  }`}
+                >
+                  <Wrench className={`h-4 w-4 mt-0.5 shrink-0 ${supplierKind === "supplier_services" ? "text-amber-700" : "text-gray-500"}`} />
+                  <span>
+                    <span className={`block text-sm font-semibold ${supplierKind === "supplier_services" ? "text-amber-700" : "text-gray-800"}`}>
+                      Fournisseur services
+                    </span>
+                    <span className="block text-xs text-gray-500">Vente de services uniquement</span>
                   </span>
                 </button>
                 <button
