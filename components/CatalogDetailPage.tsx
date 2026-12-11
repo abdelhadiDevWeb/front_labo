@@ -12,8 +12,6 @@ import {
   Package,
   ShoppingCart,
   FileText,
-  ExternalLink,
-  X,
   ChevronLeft,
   ChevronRight,
   LogIn,
@@ -36,6 +34,7 @@ import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import BackButton from "@/components/BackButton";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
+import PdfViewerModal from "@/components/PdfViewerModal";
 import SupplierDeliveryNotes from "@/components/SupplierDeliveryNotes";
 import FacturationBadge from "@/components/FacturationBadge";
 import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
@@ -532,51 +531,13 @@ export default function CatalogDetailPage({ kind }: { kind: "machine" | "service
         </div>
       )}
 
-      {showPdf && fichePdfUrl && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/60 z-[60]"
-            onClick={() => setShowPdf(false)}
-            aria-hidden
-          />
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-6">
-            <div
-              className="bg-white sm:rounded-2xl shadow-2xl w-full max-w-4xl h-full sm:h-[85vh] flex flex-col overflow-hidden"
-              style={{ paddingTop: "env(safe-area-inset-top)" }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="bg-gradient-to-r from-emerald-600 to-green-600 px-5 py-4 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileText className="w-5 h-5 text-white shrink-0" />
-                  <h3 className="text-base sm:text-lg font-bold text-white truncate">
-                    {item.name} — Fiche technique
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={fichePdfUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 text-white text-sm font-medium hover:bg-white/30 transition-colors"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span className="hidden sm:inline">Nouvel onglet</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setShowPdf(false)}
-                    className="inline-flex h-10 w-10 items-center justify-center text-white/80 hover:text-white hover:bg-white/20 rounded-lg"
-                    aria-label="Fermer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-              <iframe src={fichePdfUrl} title="Fiche technique" className="flex-1 w-full border-0" />
-            </div>
-          </div>
-        </>
-      )}
+      <PdfViewerModal
+        open={showPdf && Boolean(fichePdfUrl)}
+        onClose={() => setShowPdf(false)}
+        url={fichePdfUrl}
+        title={`${item.name} — Fiche technique`}
+        tone="neutral"
+      />
 
       <CartPanel isOpen={cartOpen} onClose={() => setCartOpen(false)} />
       <LoginAlert isOpen={loginAlertOpen} onClose={() => setLoginAlertOpen(false)} />

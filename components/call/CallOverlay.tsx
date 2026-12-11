@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Mic,
   MicOff,
   Phone,
   PhoneOff,
+  User,
   Video,
   VideoOff,
 } from "lucide-react";
 import { useCall } from "@/contexts/CallContext";
+import { getMediaUrl } from "@/lib/media-url";
 import { playMediaElement } from "@/lib/webrtc";
 
 const phaseLabel = (phase: string, peerName: string) => {
@@ -69,11 +71,114 @@ const useCallRingtone = (active: boolean) => {
   }, [active]);
 };
 
+type AvatarProps = {
+  name: string;
+  imagePath?: string | null;
+  size?: "sm" | "md" | "lg";
+  className?: string;
+};
+
+/** Profile photo when available, otherwise a user icon (not just an initial). */
+function CallAvatar({ name, imagePath, size = "lg", className = "" }: AvatarProps) {
+  const [broken, setBroken] = useState(false);
+  const src = useMemo(() => {
+    if (!imagePath || broken) return null;
+    return getMediaUrl(imagePath) || null;
+  }, [imagePath, broken]);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [imagePath]);
+
+  const box =
+    size === "sm"
+      ? "h-14 w-14"
+      : size === "md"
+        ? "h-24 w-24"
+        : "h-28 w-28";
+  const icon =
+    size === "sm" ? "h-6 w-6" : size === "md" ? "h-10 w-10" : "h-12 w-12";
+
+  return (
+    <div
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-800 ring-1 ring-white/15 ${box} ${className}`}
+      aria-hidden
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          className="h-full w-full object-cover"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <User className={`${icon} text-zinc-300`} strokeWidth={1.5} />
+      )}
+      <span className="sr-only">{name}</span>
+    </div>
+  );
+}
+
+/** True when the remote peer is not sending usable camera frames. */
+function useRemoteCameraOff(stream: MediaStream | null, videoCall: boolean) {
+  const [off, setOff] = useState(true);
+
+  useEffect(() => {
+    if (!videoCall) {
+      setOff(true);
+      return;
+    }
+    if (!stream) {
+      setOff(true);
+      return;
+    }
+
+    const read = () => {
+      const tracks = stream.getVideoTracks();
+      if (tracks.length === 0) {
+        setOff(true);
+        return;
+      }
+      const live = tracks.some(
+        (t) => t.readyState === "live" && t.enabled && !t.muted
+      );
+      setOff(!live);
+    };
+
+    read();
+    const tracks = stream.getVideoTracks();
+    const onChange = () => read();
+    for (const t of tracks) {
+      t.addEventListener("mute", onChange);
+      t.addEventListener("unmute", onChange);
+      t.addEventListener("ended", onChange);
+    }
+    stream.addEventListener("addtrack", onChange);
+    stream.addEventListener("removetrack", onChange);
+    const poll = window.setInterval(read, 800);
+
+    return () => {
+      window.clearInterval(poll);
+      for (const t of tracks) {
+        t.removeEventListener("mute", onChange);
+        t.removeEventListener("unmute", onChange);
+        t.removeEventListener("ended", onChange);
+      }
+      stream.removeEventListener("addtrack", onChange);
+      stream.removeEventListener("removetrack", onChange);
+    };
+  }, [stream, videoCall]);
+
+  return off;
+}
+
 export default function CallOverlay() {
   const {
     phase,
     media,
     peer,
+    selfProfileImage,
     muted,
     cameraOff,
     error,
@@ -100,6 +205,14 @@ export default function CallOverlay() {
     phase === "outgoing" ||
     phase === "connecting" ||
     phase === "connected";
+  const remoteCameraOff = useRemoteCameraOff(remoteStream, showVideo);
+  const showRemoteAvatar =
+    showVideo &&
+    (phase === "incoming" ||
+      phase === "outgoing" ||
+      phase === "connecting" ||
+      remoteCameraOff ||
+      !remoteStream);
 
   useCallRingtone(ringing);
 
@@ -127,7 +240,7 @@ export default function CallOverlay() {
     }
 
     if (video) {
-      if (showVideo && remoteStream) {
+      if (showVideo && remoteStream && !remoteCameraOff) {
         video.srcObject = remoteStream;
         video.muted = true; // audio comes from <audio>
         void playMediaElement(video);
@@ -135,7 +248,7 @@ export default function CallOverlay() {
         video.srcObject = null;
       }
     }
-  }, [remoteStream, showVideo, phase]);
+  }, [remoteStream, showVideo, phase, remoteCameraOff]);
 
   // After Accept / any user gesture, force remote playback again.
   useEffect(() => {
@@ -176,39 +289,61 @@ export default function CallOverlay() {
               autoPlay
               playsInline
               muted
-              className={`h-full w-full object-cover ${
-                remoteStream ? "opacity-100" : "opacity-0"
+              className={`h-full w-full object-cover transition-opacity ${
+                remoteStream && !remoteCameraOff ? "opacity-100" : "opacity-0"
               }`}
             />
-            {!remoteStream && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-                <div className="flex h-24 w-24 items-center justify-center rounded-full bg-zinc-800 text-3xl font-medium text-zinc-100 ring-1 ring-white/10">
-                  {peerName.slice(0, 1).toUpperCase()}
+            {showRemoteAvatar && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-zinc-950">
+                <CallAvatar
+                  name={peerName}
+                  imagePath={peer?.profileImage}
+                  size="lg"
+                />
+                <div className="space-y-1 px-6 text-center">
+                  <p className="text-lg font-medium text-white">{peerName}</p>
+                  <p className="text-sm text-zinc-400">
+                    {phase === "incoming"
+                      ? "Appel entrant…"
+                      : phase === "outgoing"
+                        ? "Sonnerie…"
+                        : phase === "connecting"
+                          ? "Connexion…"
+                          : "Caméra désactivée"}
+                  </p>
                 </div>
-                <p className="text-sm text-zinc-400">
-                  {phase === "incoming"
-                    ? "Appel entrant…"
-                    : phase === "outgoing"
-                      ? "Sonnerie…"
-                      : "Connexion…"}
-                </p>
               </div>
             )}
-            {localStream && !cameraOff && (
-              <video
-                ref={localVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className="pointer-events-none absolute bottom-28 right-4 h-28 w-20 rounded-xl object-cover ring-1 ring-white/20 sm:bottom-32 sm:h-36 sm:w-28"
-              />
+            {/* Local PiP: live video, or avatar / user icon when camera is off */}
+            {inCall && (
+              <div className="pointer-events-none absolute bottom-28 right-4 overflow-hidden rounded-xl ring-1 ring-white/20 sm:bottom-32">
+                {localStream && !cameraOff ? (
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="h-28 w-20 object-cover sm:h-36 sm:w-28"
+                  />
+                ) : (
+                  <div className="flex h-28 w-20 flex-col items-center justify-center gap-1 bg-zinc-800 sm:h-36 sm:w-28">
+                    <CallAvatar
+                      name="Vous"
+                      imagePath={selfProfileImage}
+                      size="sm"
+                    />
+                  </div>
+                )}
+              </div>
             )}
           </div>
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-zinc-950">
-            <div className="flex h-28 w-28 items-center justify-center rounded-full bg-zinc-800 text-4xl font-medium text-zinc-100 ring-1 ring-white/10">
-              {peerName.slice(0, 1).toUpperCase()}
-            </div>
+            <CallAvatar
+              name={peerName}
+              imagePath={peer?.profileImage}
+              size="lg"
+            />
             <div className="space-y-1 text-center px-6">
               <p className="text-xl font-medium tracking-tight text-white">
                 {peerName}

@@ -13,6 +13,8 @@ export type CallPeerDto = {
   lastName?: string;
   email?: string;
   role: "client" | "supplier";
+  /** Relative uploads path or null */
+  profileImage?: string | null;
 };
 
 export type CallInviteDto = {

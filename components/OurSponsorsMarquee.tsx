@@ -98,9 +98,9 @@ export default function OurSponsorsMarquee() {
       <div className="mx-auto mb-6 max-w-7xl px-4 text-center sm:mb-8 sm:px-6 lg:px-8">
         <h2
           id="our-sponsors-title"
-          className="text-2xl font-bold tracking-tight text-blue-600 sm:text-3xl md:text-4xl"
+          className="text-2xl font-bold tracking-tight text-blue-600 uppercase sm:text-3xl md:text-4xl"
         >
-          Our Partners
+          Partenaires
         </h2>
       </div>
 

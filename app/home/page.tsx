@@ -997,6 +997,9 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Partners — directly under the hero (first section) */}
+      <OurSponsorsMarquee />
+
       {/* Phone: hero actions + trust + highlights marquee, under the cover */}
       <section aria-label="Accès rapide" className="sm:hidden bg-white pt-1 pb-5">
         <div className="px-4 flex flex-col gap-2.5 animate-fade-in-up">
@@ -1052,8 +1055,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
-      <OurSponsorsMarquee />
 
       {/* Categories Section */}
       <section id="categories" className="py-8 sm:py-16 md:py-20 bg-white">
@@ -1597,9 +1598,10 @@ export default function HomePage() {
                               sousCategory: machine.sousCategory,
                               deliveryTime: machine.deliveryTime,
                             }}
+                            label="Demander un devis"
                             compact
                             onNeedLogin={() => setLoginAlertOpen(true)}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border-2 border-violet-600 bg-white py-2 text-[11px] sm:text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-60"
+                            className="w-full inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg sm:rounded-xl border border-blue-600 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-blue-700 active:bg-blue-50 sm:hover:bg-blue-50 disabled:opacity-60"
                           />
                         ) : null}
                       </div>
