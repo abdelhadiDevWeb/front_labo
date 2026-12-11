@@ -9,6 +9,9 @@ const IMAGE_MIMES = new Set([
   "image/gif",
 ]);
 
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i;
+const PDF_EXT = /\.pdf$/i;
+
 export interface FileValidationResult {
   valid: boolean;
   error?: string;
@@ -23,11 +26,17 @@ const readFileHeader = async (file: File, length = 4): Promise<Uint8Array> => {
 const matchesMagic = (header: Uint8Array, magic: number[]): boolean =>
   magic.every((byte, index) => header[index] === byte);
 
+const looksLikePdf = (file: File) =>
+  file.type === PDF_MIME || PDF_EXT.test(file.name);
+
+const looksLikeImage = (file: File) =>
+  IMAGE_MIMES.has(file.type) || IMAGE_EXT.test(file.name);
+
 export const validatePdfFile = async (
   file: File,
   maxSizeMb = 5
 ): Promise<FileValidationResult> => {
-  if (file.type !== PDF_MIME) {
+  if (!looksLikePdf(file)) {
     return { valid: false, error: "Seuls les fichiers PDF sont acceptés" };
   }
   if (file.size > maxSizeMb * 1024 * 1024) {
@@ -48,7 +57,7 @@ export const validateImageFile = async (
   file: File,
   maxSizeMb = 5
 ): Promise<FileValidationResult> => {
-  if (!IMAGE_MIMES.has(file.type)) {
+  if (!looksLikeImage(file)) {
     return { valid: false, error: "Format d'image non supporté (JPEG, PNG, WebP, GIF)" };
   }
   if (file.size > maxSizeMb * 1024 * 1024) {
@@ -62,10 +71,10 @@ export const validateDocumentFile = async (
   file: File,
   maxSizeMb = 5
 ): Promise<FileValidationResult> => {
-  if (file.type === PDF_MIME) {
+  if (looksLikePdf(file)) {
     return validatePdfFile(file, maxSizeMb);
   }
-  if (IMAGE_MIMES.has(file.type)) {
+  if (looksLikeImage(file)) {
     return validateImageFile(file, maxSizeMb);
   }
   return {

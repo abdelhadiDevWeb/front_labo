@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2, Radio } from "lucide-react";
 import LiveRoom from "@/components/live/LiveRoom";
 import {
@@ -15,20 +15,35 @@ import {
 export default function SupplierLiveRoomPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const liveId = String(params?.id || "");
+  const recordParam = searchParams.get("record");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<LivePublication | null>(null);
   const [session, setSession] = useState<LiveKitSession | null>(null);
   const [timing, setTiming] = useState<LiveDurationTiming | null>(null);
+  const [enableRecording, setEnableRecording] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setLoading(true);
       setError(null);
-      const result = await startLiveSession(liveId);
+
+      // First start: honor ?record=1|0. Rejoin: server keeps prior choice.
+      const recordOption =
+        recordParam === "1"
+          ? true
+          : recordParam === "0"
+            ? false
+            : undefined;
+
+      const result = await startLiveSession(
+        liveId,
+        recordOption !== undefined ? { record: recordOption } : undefined
+      );
       if (cancelled) return;
       if (!result.success || !result.data?.livekit) {
         setError(result.message || "Impossible d'ouvrir la salle live");
@@ -38,12 +53,18 @@ export default function SupplierLiveRoomPage() {
       setLive(result.data.live);
       setSession(result.data.livekit);
       setTiming(result.data.timing ?? null);
+      setEnableRecording(
+        Boolean(
+          recordOption === true ||
+            (recordOption === undefined && result.data.live.recordRequested)
+        )
+      );
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [liveId]);
+  }, [liveId, recordParam]);
 
   if (loading) {
     return (
@@ -83,6 +104,7 @@ export default function SupplierLiveRoomPage() {
         <span className="inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
           <Radio className="h-3.5 w-3.5" />
           En direct
+          {enableRecording ? " · Enregistrement" : ""}
         </span>
       </div>
 
@@ -92,8 +114,9 @@ export default function SupplierLiveRoomPage() {
         role="host"
         session={session}
         coverImage={live.image || null}
+        enableRecording={enableRecording}
         initialTiming={timing}
-        onEnded={() => router.push("/dashboard-supplier/live")}
+        onEnded={() => router.push("/dashboard-supplier/live/history")}
       />
     </div>
   );

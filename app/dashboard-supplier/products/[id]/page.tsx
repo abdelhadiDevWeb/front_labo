@@ -23,7 +23,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { getSupplierProductById, Product, updateProduct, deleteProduct } from "@/lib/api";
-import { LABO_TYPE_OPTIONS, type LaboTypeValue } from "@/lib/labo-types";
+import { LABO_TYPE_OPTIONS, isLaboTypeValue, type LaboTypeValue } from "@/lib/labo-types";
 import { getMediaUrl } from "@/lib/media-url";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import { scrollPageToTop } from "@/lib/scroll-to-top";
@@ -69,18 +69,35 @@ export default function ProductDetailPage() {
         : "") ||
       (typeof p.unique_data?.sousCategory === "string" ? p.unique_data.sousCategory : "") ||
       "";
+    const numOrEmpty = (value: unknown) => {
+      if (value === null || value === undefined || value === "") return "";
+      const n = Number(value);
+      return Number.isFinite(n) ? String(n) : "";
+    };
+    const idOrEmpty = (value: unknown) => {
+      if (value === null || value === undefined || value === "") return "";
+      if (typeof value === "string" || typeof value === "number" || typeof value === "bigint") {
+        return String(value);
+      }
+      if (typeof value === "object") {
+        const obj = value as { _id?: unknown; id?: unknown };
+        if (obj._id != null && obj._id !== "") return String(obj._id);
+        if (obj.id != null && obj.id !== "") return String(obj.id);
+      }
+      return "";
+    };
     return {
-      name: p.name,
-      purchasePrice: p.purchasePrice.toString(),
-      sellingPrice: p.sellingPrice.toString(),
-      quantity: p.quantity.toString(),
+      name: p.name || "",
+      purchasePrice: numOrEmpty(p.purchasePrice),
+      sellingPrice: numOrEmpty(p.sellingPrice),
+      quantity: numOrEmpty(p.quantity),
       category: p.category || "",
       sousCategory: p.sousCategory || sousFromUnique || "",
-      id_catgory: p.id_catgory || "",
-      id_sous_catgory: p.id_sous_catgory || "",
-      deliveryTime: p.deliveryTime,
-      brand: p.brand,
-      productType: p.productType,
+      id_catgory: idOrEmpty(p.id_catgory),
+      id_sous_catgory: idOrEmpty(p.id_sous_catgory),
+      deliveryTime: p.deliveryTime || "",
+      brand: p.brand || "",
+      productType: isLaboTypeValue(p.productType) ? p.productType : "Labo médical",
       images: [] as File[],
       video: null as File | null,
     };
@@ -90,14 +107,17 @@ export default function ProductDetailPage() {
     const loadProduct = async () => {
       try {
         setIsLoading(true);
+        setError(null);
         const result = await getSupplierProductById(productId);
         if (result.success && result.data?.product) {
           setProduct(result.data.product);
           setEditFormData(buildEditForm(result.data.product));
         } else {
+          setProduct(null);
           setError(result.message || "Produit non trouvé");
         }
       } catch (err) {
+        setProduct(null);
         setError("Une erreur est survenue");
         console.error("Load product error:", err);
       } finally {
@@ -107,6 +127,9 @@ export default function ProductDetailPage() {
 
     if (productId) {
       loadProduct();
+    } else {
+      setIsLoading(false);
+      setError("Produit invalide");
     }
   }, [productId, router]);
 
@@ -126,8 +149,11 @@ export default function ProductDetailPage() {
     );
   }
 
-  const profit = product.sellingPrice - product.purchasePrice;
-  const profitPercentage = product.purchasePrice > 0 ? ((profit / product.purchasePrice) * 100).toFixed(2) : "0";
+  const purchasePrice = Number(product.purchasePrice ?? 0);
+  const sellingPrice = Number(product.sellingPrice ?? 0);
+  const profit = sellingPrice - purchasePrice;
+  const profitPercentage =
+    purchasePrice > 0 ? ((profit / purchasePrice) * 100).toFixed(2) : "0";
   
   // Helper function to fix image paths
   const getImageUrl = (imagePath: string) => {
@@ -449,14 +475,14 @@ export default function ProductDetailPage() {
                   <TrendingDown className="w-5 h-5 text-gray-500" />
                   <span className="font-medium">Prix d'achat</span>
                 </div>
-                <span className="text-xl font-bold text-gray-900">{product.purchasePrice.toFixed(2)} DA</span>
+                <span className="text-xl font-bold text-gray-900">{purchasePrice.toFixed(2)} DA</span>
               </div>
               <div className="flex items-center justify-between p-3 bg-white/60 rounded-xl">
                 <div className="flex items-center gap-2 text-gray-700">
                   <TrendingUp className="w-5 h-5 text-green-600" />
                   <span className="font-medium">Prix de vente</span>
                 </div>
-                <span className="text-xl font-bold text-green-600">{product.sellingPrice.toFixed(2)} DA</span>
+                <span className="text-xl font-bold text-green-600">{sellingPrice.toFixed(2)} DA</span>
               </div>
               <div className="flex items-center justify-between p-4 bg-gradient-to-r from-green-700 to-emerald-800 rounded-xl text-white">
                 <div className="flex items-center gap-2">
