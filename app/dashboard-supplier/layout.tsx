@@ -79,6 +79,7 @@ const souAdminSupplierMenuItems = fullSupplierMenuItems.filter(
 const liveSupplierMenuItems = [
   { icon: LayoutDashboard, label: "Tableau de bord", href: "/dashboard-supplier/live" },
   { icon: Video, label: "Publier un live", href: "/dashboard-supplier/live/create" },
+  { icon: Video, label: "Tous les lives", href: "/dashboard-supplier/live/history" },
   { icon: User, label: "Profil", href: "/dashboard-supplier/profile" },
 ];
 

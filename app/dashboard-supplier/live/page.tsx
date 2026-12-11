@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   CalendarClock,
@@ -17,6 +18,7 @@ import {
   User,
   Users,
   Video,
+  X,
 } from "lucide-react";
 import {
   deleteLivePublication,
@@ -27,11 +29,14 @@ import {
 import { getMediaUrl } from "@/lib/media-url";
 
 export default function LiveCreatorDashboardPage() {
+  const router = useRouter();
   const [data, setData] = useState<LiveDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [recordPromptLive, setRecordPromptLive] =
+    useState<LivePublication | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -153,13 +158,22 @@ export default function LiveCreatorDashboardPage() {
               ) : null}
             </div>
           </div>
-          <Link
-            href="/dashboard-supplier/live/create"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-green-800 shadow-md transition hover:bg-green-50"
-          >
-            <Plus className="h-4 w-4" />
-            Publier un live
-          </Link>
+          <div className="flex flex-col gap-2 sm:items-stretch">
+            <Link
+              href="/dashboard-supplier/live/create"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-green-800 shadow-md transition hover:bg-green-50"
+            >
+              <Plus className="h-4 w-4" />
+              Publier un live
+            </Link>
+            <Link
+              href="/dashboard-supplier/live/history"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
+            >
+              <Video className="h-4 w-4" />
+              Tous les lives
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -286,6 +300,9 @@ export default function LiveCreatorDashboardPage() {
                 live={live}
                 deleting={deletingId === live.id}
                 onDelete={() => void handleDelete(live.id, live.topic)}
+                onStart={() =>
+                  router.push(`/dashboard-supplier/live/${live.id}/room`)
+                }
               />
             ))}
           </ul>
@@ -333,11 +350,78 @@ export default function LiveCreatorDashboardPage() {
                 live={live}
                 deleting={deletingId === live.id}
                 onDelete={() => void handleDelete(live.id, live.topic)}
+                onStart={() => setRecordPromptLive(live)}
               />
             ))}
           </ul>
         )}
       </section>
+
+      {recordPromptLive ? (
+        <div
+          className="fixed inset-0 z-[10000] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="record-live-title"
+        >
+          <button
+            type="button"
+            className="absolute inset-0"
+            aria-label="Fermer"
+            onClick={() => setRecordPromptLive(null)}
+          />
+          <div className="relative w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+            <button
+              type="button"
+              onClick={() => setRecordPromptLive(null)}
+              className="absolute right-3 top-3 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              aria-label="Fermer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <Video className="h-6 w-6" />
+            </div>
+            <h3
+              id="record-live-title"
+              className="text-lg font-bold text-gray-900"
+            >
+              Enregistrer ce live ?
+            </h3>
+            <p className="mt-2 text-sm text-gray-600">
+              Voulez-vous enregistrer « {recordPromptLive.topic} » ? Si vous
+              choisissez Oui, l&apos;enregistrement sera sauvegardé et visible
+              dans{" "}
+              <span className="font-semibold text-gray-800">Tous les lives</span>
+              .
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = recordPromptLive.id;
+                  setRecordPromptLive(null);
+                  router.push(`/dashboard-supplier/live/${id}/room?record=0`);
+                }}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                Non, sans enregistrement
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = recordPromptLive.id;
+                  setRecordPromptLive(null);
+                  router.push(`/dashboard-supplier/live/${id}/room?record=1`);
+                }}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-gradient-to-r from-green-700 to-emerald-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:from-green-800 hover:to-emerald-900"
+              >
+                Oui, enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -388,10 +472,12 @@ function LiveRow({
   live,
   deleting,
   onDelete,
+  onStart,
 }: {
   live: LivePublication;
   deleting?: boolean;
   onDelete?: () => void;
+  onStart?: () => void;
 }) {
   const registrants = live.current_number || [];
   const imageUrl = live.image ? getMediaUrl(live.image) : "";
@@ -454,13 +540,14 @@ function LiveRow({
               </div>
 
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link
-                  href={`/dashboard-supplier/live/${live.id}/room`}
+                <button
+                  type="button"
+                  onClick={onStart}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-green-700 to-emerald-800 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:from-green-800 hover:to-emerald-900"
                 >
                   <Radio className="h-3.5 w-3.5" />
                   {isLive ? "Rejoindre le live" : "Démarrer le live"}
-                </Link>
+                </button>
                 <Link
                   href={`/dashboard-supplier/live/${live.id}/edit`}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"

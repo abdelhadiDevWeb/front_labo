@@ -1145,28 +1145,94 @@ export const getAllSupplierProducts = async (
   };
 };
 
+/** Safe id/ref → string for API payloads (never calls `.toString()` on null). */
+const safeApiId = (value: unknown): string | null => {
+  if (value == null || value === "") return null;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint") {
+    const s = String(value).trim();
+    return s && s !== "[object Object]" ? s : null;
+  }
+  if (typeof value === "object") {
+    const obj = value as { _id?: unknown; id?: unknown };
+    return safeApiId(obj._id) || safeApiId(obj.id);
+  }
+  return null;
+};
+
 /** Fetch one owned product by id (avoids list pagination misses). */
 export const getSupplierProductById = async (
   productId: string
 ): Promise<ApiResponse<{ product: Product }>> => {
   try {
+    if (!productId) {
+      return { success: false, message: "Produit invalide" };
+    }
     const response = await apiFetch(`${getApiBaseUrl()}/products/${productId}`, {
       method: "GET",
       credentials: "include",
     });
-    const result = await response.json();
+    const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
       return {
         success: false,
-        message: result.message || "Failed to fetch product",
+        message:
+          (typeof result?.message === "string" && result.message) ||
+          "Failed to fetch product",
       };
     }
+
+    const data = result?.data;
+    const productRaw =
+      data && typeof data === "object" && !Array.isArray(data)
+        ? ((data as { product?: unknown }).product &&
+          typeof (data as { product?: unknown }).product === "object"
+            ? ((data as { product: Product & { _id?: unknown } }).product)
+            : (data as Product & { _id?: unknown }))
+        : null;
+
+    if (!productRaw || typeof productRaw !== "object") {
+      return { success: false, message: "Produit non trouvé" };
+    }
+
+    const id = safeApiId(productRaw.id) || safeApiId(productRaw._id) || "";
+    if (!id) {
+      return { success: false, message: "Produit invalide" };
+    }
+
+    const productType =
+      productRaw.productType === "Labo médical" ||
+      productRaw.productType === "labo d'ana pathologies"
+        ? productRaw.productType
+        : "Labo médical";
+
+    const numField = (value: unknown, fallback = 0): number => {
+      if (value == null || value === "") return fallback;
+      const n = Number(value);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    const product: Product = {
+      ...productRaw,
+      id,
+      name: productRaw.name || "",
+      brand: productRaw.brand || "",
+      category: productRaw.category || "",
+      deliveryTime: productRaw.deliveryTime || "",
+      purchasePrice: numField(productRaw.purchasePrice),
+      sellingPrice: numField(productRaw.sellingPrice),
+      quantity: numField(productRaw.quantity),
+      images: Array.isArray(productRaw.images) ? productRaw.images : [],
+      productType,
+      supplierId: safeApiId(productRaw.supplierId) || "",
+      id_catgory: safeApiId(productRaw.id_catgory),
+      id_sous_catgory: safeApiId(productRaw.id_sous_catgory),
+    };
+
     return {
       success: true,
-      message: result.message || "OK",
-      data: {
-        product: result.data.product,
-      },
+      message:
+        (typeof result?.message === "string" && result.message) || "OK",
+      data: { product },
     };
   } catch (error) {
     console.error("Error fetching supplier product by id:", error);
@@ -1757,9 +1823,15 @@ const formData = new FormData();
     
     // Append text fields
     if (data.name !== undefined) formData.append("name", data.name);
-    if (data.purchasePrice !== undefined) formData.append("purchasePrice", data.purchasePrice.toString());
-    if (data.sellingPrice !== undefined) formData.append("sellingPrice", data.sellingPrice.toString());
-    if (data.quantity !== undefined) formData.append("quantity", data.quantity.toString());
+    if (data.purchasePrice != null && !Number.isNaN(Number(data.purchasePrice))) {
+      formData.append("purchasePrice", String(data.purchasePrice));
+    }
+    if (data.sellingPrice != null && !Number.isNaN(Number(data.sellingPrice))) {
+      formData.append("sellingPrice", String(data.sellingPrice));
+    }
+    if (data.quantity != null && !Number.isNaN(Number(data.quantity))) {
+      formData.append("quantity", String(data.quantity));
+    }
     if (data.category !== undefined) formData.append("category", data.category);
     if (data.deliveryTime !== undefined) formData.append("deliveryTime", data.deliveryTime);
     if (data.brand !== undefined) formData.append("brand", data.brand);
@@ -2100,6 +2172,8 @@ export type LivePublication = {
   description: string;
   aboutTalk: string;
   image?: string;
+  recordRequested?: boolean;
+  recording?: string;
   roomName?: string;
   startedAt?: string | null;
   endedAt?: string | null;
@@ -2380,7 +2454,8 @@ export const deleteLivePublication = async (
 };
 
 export const startLiveSession = async (
-  liveId: string
+  liveId: string,
+  options?: { record?: boolean }
 ): Promise<
   ApiResponse<{
     live: LivePublication;
@@ -2391,11 +2466,14 @@ export const startLiveSession = async (
   }>
 > => {
   try {
+    const body: Record<string, unknown> = {};
+    if (typeof options?.record === "boolean") body.record = options.record;
     const response = await apiFetch(
       `${getApiBaseUrl()}/lives/${liveId}/start`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       }
     );
     if (!response.ok) {
@@ -2408,6 +2486,43 @@ export const startLiveSession = async (
     return await response.json();
   } catch (error) {
     devError("Start live session error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+export const uploadLiveRecording = async (
+  liveId: string,
+  file: Blob,
+  filename = "live-recording.webm",
+  onProgress?: (percent: number) => void
+): Promise<ApiResponse<{ live: LivePublication }>> => {
+  try {
+    const formData = new FormData();
+    formData.append("recording", file, filename);
+    const { uploadFormDataWithProgress } = await import(
+      "@/lib/upload-with-progress"
+    );
+    const { ok, data } = await uploadFormDataWithProgress<{
+      success?: boolean;
+      message?: string;
+      data?: { live: LivePublication };
+    }>(`${getApiBaseUrl()}/lives/${liveId}/recording`, formData, onProgress);
+    if (!ok || !data?.success) {
+      return {
+        success: false,
+        message: data?.message || "Impossible d'envoyer l'enregistrement",
+      };
+    }
+    return {
+      success: true,
+      message: data.message,
+      data: data.data,
+    };
+  } catch (error) {
+    devError("Upload live recording error:", error);
     return {
       success: false,
       message: "Network error. Please check your connection.",

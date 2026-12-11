@@ -39,6 +39,7 @@ import {
   endLiveSession,
   getLiveComments,
   postLiveComment,
+  uploadLiveRecording,
   type LiveComment,
   type LiveDurationTiming,
   type LiveKitSession,
@@ -59,8 +60,20 @@ type LiveRoomProps = {
   session: LiveKitSession;
   /** Live cover / supplier image shown when the host camera is off */
   coverImage?: string | null;
+  /** Host opted to record this session (MediaRecorder → upload on end). */
+  enableRecording?: boolean;
   initialTiming?: LiveDurationTiming | null;
   onEnded?: () => void;
+};
+
+const pickRecorderMime = () => {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || "";
 };
 
 export default function LiveRoom({
@@ -69,6 +82,7 @@ export default function LiveRoom({
   role,
   session,
   coverImage = null,
+  enableRecording = false,
   initialTiming = null,
   onEnded,
 }: LiveRoomProps) {
@@ -80,6 +94,10 @@ export default function LiveRoom({
   const endingRef = useRef(false);
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingMimeRef = useRef("");
+  const stopAndUploadRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   const coverUrl = coverImage ? getMediaUrl(coverImage) : "";
 
@@ -97,6 +115,9 @@ export default function LiveRoom({
   const [viewerCount, setViewerCount] = useState(0);
   const [commentsHidden, setCommentsHidden] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [uploadingRecording, setUploadingRecording] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
 
   const showCameraOffPlaceholder =
     (role === "host" && !camOn) || (role === "viewer" && !hostVideoOn);
@@ -219,6 +240,34 @@ export default function LiveRoom({
           if (camPub?.track && localVideoRef.current) {
             camPub.track.attach(localVideoRef.current);
           }
+
+          if (enableRecording && typeof MediaRecorder !== "undefined") {
+            const mime = pickRecorderMime();
+            const mixed = new MediaStream();
+            room.localParticipant.trackPublications.forEach((pub) => {
+              const mst = pub.track?.mediaStreamTrack;
+              if (mst && (mst.kind === "video" || mst.kind === "audio")) {
+                mixed.addTrack(mst);
+              }
+            });
+            if (mixed.getTracks().length > 0 && mime) {
+              try {
+                recordedChunksRef.current = [];
+                recordingMimeRef.current = mime;
+                const recorder = new MediaRecorder(mixed, { mimeType: mime });
+                recorder.ondataavailable = (ev) => {
+                  if (ev.data && ev.data.size > 0) {
+                    recordedChunksRef.current.push(ev.data);
+                  }
+                };
+                mediaRecorderRef.current = recorder;
+                recorder.start(2000);
+                setIsRecording(true);
+              } catch (recErr) {
+                console.error("[LiveRoom] MediaRecorder start failed", recErr);
+              }
+            }
+          }
         } else {
           room.remoteParticipants.forEach((p) => {
             p.trackPublications.forEach((pub) => {
@@ -243,6 +292,14 @@ export default function LiveRoom({
 
     return () => {
       cancelled = true;
+      try {
+        if (mediaRecorderRef.current?.state === "recording") {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      mediaRecorderRef.current = null;
       room.off(RoomEvent.TrackSubscribed, onTrackSubscribed);
       room.off(RoomEvent.TrackUnsubscribed, onTrackUnsubscribed);
       room.off(RoomEvent.TrackMuted, onTrackMuted);
@@ -253,7 +310,14 @@ export default function LiveRoom({
       void room.disconnect();
       roomRef.current = null;
     };
-  }, [attachRemoteVideo, role, session.token, session.url, syncHostVideoState]);
+  }, [
+    attachRemoteVideo,
+    enableRecording,
+    role,
+    session.token,
+    session.url,
+    syncHostVideoState,
+  ]);
 
   useEffect(() => {
     void getLiveComments(liveId).then((result) => {
@@ -268,11 +332,17 @@ export default function LiveRoom({
       if (!next) return;
       setTiming(next);
       if (next.status === "ended") {
-        void roomRef.current?.disconnect();
-        onEndedRef.current?.();
+        void (async () => {
+          if (role === "host" && enableRecording && !endingRef.current) {
+            endingRef.current = true;
+            await stopAndUploadRecordingRef.current();
+          }
+          await roomRef.current?.disconnect();
+          onEndedRef.current?.();
+        })();
       }
     },
-    []
+    [enableRecording, role]
   );
 
   const runDurationCheck = useCallback(async () => {
@@ -287,8 +357,14 @@ export default function LiveRoom({
     let cancelled = false;
 
     const finishRoom = () => {
-      void roomRef.current?.disconnect();
-      onEndedRef.current?.();
+      void (async () => {
+        if (role === "host" && enableRecording && !endingRef.current) {
+          endingRef.current = true;
+          await stopAndUploadRecordingRef.current();
+        }
+        await roomRef.current?.disconnect();
+        onEndedRef.current?.();
+      })();
     };
 
     const joinLiveRoom = () => {
@@ -358,7 +434,7 @@ export default function LiveRoom({
       emitRealtime("live:unwatch", { liveId });
       unsubscribe();
     };
-  }, [appendComment, applyTiming, liveId, removeComment]);
+  }, [appendComment, applyTiming, enableRecording, liveId, removeComment, role]);
 
   // Every 15 min + at the exact abonnement limit moment
   useEffect(() => {
@@ -474,10 +550,65 @@ export default function LiveRoom({
     }
   };
 
+  const stopAndUploadRecording = useCallback(async () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") {
+      setIsRecording(false);
+      return;
+    }
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      recorder.onstop = () => {
+        const chunks = recordedChunksRef.current;
+        if (!chunks.length) {
+          resolve(null);
+          return;
+        }
+        resolve(
+          new Blob(chunks, {
+            type: recordingMimeRef.current || "video/webm",
+          })
+        );
+      };
+      try {
+        recorder.stop();
+      } catch {
+        resolve(null);
+      }
+    });
+
+    mediaRecorderRef.current = null;
+    setIsRecording(false);
+    recordedChunksRef.current = [];
+
+    if (!blob || blob.size < 1024) return;
+
+    setUploadingRecording(true);
+    setUploadPercent(0);
+    const result = await uploadLiveRecording(
+      liveId,
+      blob,
+      `live-${liveId}.webm`,
+      setUploadPercent
+    );
+    setUploadingRecording(false);
+    if (!result.success) {
+      setError(
+        result.message ||
+          "Live terminé, mais l'enregistrement n'a pas pu être envoyé."
+      );
+    }
+  }, [liveId]);
+
+  stopAndUploadRecordingRef.current = stopAndUploadRecording;
+
   const handleEnd = async () => {
     if (role !== "host" || endingRef.current) return;
     endingRef.current = true;
     setEnding(true);
+    if (enableRecording) {
+      await stopAndUploadRecording();
+    }
     const result = await endLiveSession(liveId);
     setEnding(false);
     endingRef.current = false;
@@ -673,6 +804,18 @@ export default function LiveRoom({
             <h2 className="text-sm font-bold sm:text-base">{topic}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {role === "host" && isRecording ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-2.5 py-1 text-xs font-semibold">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                REC
+              </span>
+            ) : null}
+            {role === "host" && uploadingRecording ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/90 px-2.5 py-1 text-xs font-semibold">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Envoi {uploadPercent}%
+              </span>
+            ) : null}
             <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium">
               {viewerCount} spectateur{viewerCount === 1 ? "" : "s"}
             </span>

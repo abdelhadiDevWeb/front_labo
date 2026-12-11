@@ -66,6 +66,8 @@ import { useRouter } from "next/navigation";
 import { isSouAdminRole } from "@/lib/admin-access";
 import SubscriptionRequestsPanel from "@/components/admin/SubscriptionRequestsPanel";
 import AdminChangePlanModal from "@/components/admin/AdminChangePlanModal";
+import PdfViewerModal from "@/components/PdfViewerModal";
+import { createPortal } from "react-dom";
 
 export default function SubscriptionsPage() {
   const router = useRouter();
@@ -86,6 +88,14 @@ export default function SubscriptionsPage() {
   const [selectedUser, setSelectedUser] = useState<SubscriptionUser | null>(null);
   const [selectedSubscription, setSelectedSubscription] = useState<Subscription | null>(null);
   const [selectedUserPapers, setSelectedUserPapers] = useState<UserPapers | null>(null);
+  const [paperImageLightbox, setPaperImageLightbox] = useState<{
+    url: string;
+    title: string;
+  } | null>(null);
+  const [paperPdfViewer, setPaperPdfViewer] = useState<{
+    url: string;
+    title: string;
+  } | null>(null);
   const [selectedType, setSelectedType] = useState<SubscriptionType | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -721,17 +731,14 @@ export default function SubscriptionsPage() {
     return "application/octet-stream";
   };
 
-  // Documents are auth-protected — fetch with session and open PDF/image via blob URL.
-  const openPaperFile = async (filePath?: string) => {
+  // Documents are auth-protected — fetch with session; show image lightbox or in-app PDF.
+  const openPaperFile = async (filePath?: string, title = "Document") => {
     const url = getMediaUrl(filePath);
     if (!url) {
       setError("Document introuvable");
       return;
     }
     setError(null);
-    // Opened synchronously so the popup blocker treats it as user-initiated
-    const tab = window.open("", "_blank");
-    if (tab) tab.opener = null;
     try {
       const response = await apiFetch(url, { method: "GET", cache: "no-store" });
       if (!response.ok) {
@@ -740,15 +747,28 @@ export default function SubscriptionsPage() {
       const blob = await response.blob();
       const mime = resolvePaperMime(filePath, blob, response.headers.get("content-type"));
       const objectUrl = URL.createObjectURL(new Blob([blob], { type: mime }));
-      if (tab) {
-        tab.location.href = objectUrl;
-      } else {
-        window.open(objectUrl, "_blank");
+
+      if (mime.startsWith("image/")) {
+        setPaperImageLightbox((prev) => {
+          if (prev?.url) URL.revokeObjectURL(prev.url);
+          return { url: objectUrl, title };
+        });
+        return;
       }
+
+      if (mime === "application/pdf" || /\.pdf$/i.test(String(filePath || ""))) {
+        setPaperPdfViewer((prev) => {
+          if (prev?.url?.startsWith("blob:")) URL.revokeObjectURL(prev.url);
+          return { url: objectUrl, title };
+        });
+        return;
+      }
+
+      const tab = window.open(objectUrl, "_blank");
+      if (tab) tab.opener = null;
       setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
     } catch (err) {
       console.error("Open paper file error:", err);
-      tab?.close();
       setError("Impossible d'ouvrir le document. Le fichier est peut-être manquant sur le serveur.");
     }
   };
@@ -2046,14 +2066,18 @@ export default function SubscriptionsPage() {
                   <PaperDocCard
                     title="Carte d'identité"
                     filePath={selectedUserPapers.identity}
-                    onOpen={() => void openPaperFile(selectedUserPapers.identity)}
+                    onOpen={() =>
+                      void openPaperFile(selectedUserPapers.identity, "Carte d'identité")
+                    }
                   />
 
                   {selectedUserPapers.type === "client" && selectedUserPapers.agrement ? (
                     <PaperDocCard
                       title="L'agrément"
                       filePath={selectedUserPapers.agrement}
-                      onOpen={() => void openPaperFile(selectedUserPapers.agrement)}
+                      onOpen={() =>
+                        void openPaperFile(selectedUserPapers.agrement, "L'agrément")
+                      }
                     />
                   ) : null}
 
@@ -2061,7 +2085,9 @@ export default function SubscriptionsPage() {
                     <PaperDocCard
                       title="Numéro de taxe"
                       filePath={selectedUserPapers.Tax_number}
-                      onOpen={() => void openPaperFile(selectedUserPapers.Tax_number)}
+                      onOpen={() =>
+                        void openPaperFile(selectedUserPapers.Tax_number, "Numéro de taxe")
+                      }
                     />
                   ) : null}
 
@@ -2069,7 +2095,12 @@ export default function SubscriptionsPage() {
                     <PaperDocCard
                       title="Registre commercial"
                       filePath={selectedUserPapers.commercial_register}
-                      onOpen={() => void openPaperFile(selectedUserPapers.commercial_register)}
+                      onOpen={() =>
+                        void openPaperFile(
+                          selectedUserPapers.commercial_register,
+                          "Registre commercial"
+                        )
+                      }
                     />
                   ) : null}
                 </div>
@@ -2082,6 +2113,57 @@ export default function SubscriptionsPage() {
             </div>
         </DashboardModal>
       )}
+
+      <PdfViewerModal
+        open={Boolean(paperPdfViewer)}
+        onClose={() => {
+          if (paperPdfViewer?.url?.startsWith("blob:")) {
+            URL.revokeObjectURL(paperPdfViewer.url);
+          }
+          setPaperPdfViewer(null);
+        }}
+        url={paperPdfViewer?.url}
+        title={paperPdfViewer?.title || "Document PDF"}
+        tone="admin"
+        zIndexClassName="z-[11000]"
+      />
+
+      {mounted &&
+        paperImageLightbox &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[11000] flex flex-col bg-black/90"
+            role="dialog"
+            aria-modal="true"
+            aria-label={paperImageLightbox.title}
+          >
+            <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 text-white">
+              <h3 className="min-w-0 truncate text-base font-semibold">
+                {paperImageLightbox.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  URL.revokeObjectURL(paperImageLightbox.url);
+                  setPaperImageLightbox(null);
+                }}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 active:bg-white/20"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={paperImageLightbox.url}
+                alt={paperImageLightbox.title}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Create Subscription Type Modal */}
       {mounted && showCreateTypeModal && (
@@ -2982,7 +3064,19 @@ function PaperDocCard({
         if (!response.ok) return;
         const blob = await response.blob();
         if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
+        const lower = String(filePath).toLowerCase();
+        let mime =
+          blob.type && blob.type !== "application/octet-stream"
+            ? blob.type
+            : response.headers.get("content-type") || "";
+        if (!mime || mime === "application/octet-stream") {
+          if (lower.endsWith(".png")) mime = "image/png";
+          else if (lower.endsWith(".gif")) mime = "image/gif";
+          else if (lower.endsWith(".webp")) mime = "image/webp";
+          else if (lower.endsWith(".bmp")) mime = "image/bmp";
+          else mime = "image/jpeg";
+        }
+        objectUrl = URL.createObjectURL(new Blob([blob], { type: mime }));
         setPreviewUrl(objectUrl);
       } catch {
         if (!cancelled) setPreviewUrl(null);

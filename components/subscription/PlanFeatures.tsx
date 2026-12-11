@@ -7,9 +7,13 @@ import {
 } from "@/lib/user-roles";
 
 export const formatPlanDuration = (days: number) => {
-  if (days >= 30 && days % 30 === 0) {
-    const months = days / 30;
-    return `${months} mois`;
+  if (!Number.isFinite(days) || days < 1) return "—";
+  // Prefer months when duration is roughly a whole number of months (admin saves months × 30).
+  if (days >= 28) {
+    const months = Math.round(days / 30);
+    if (months >= 1 && Math.abs(days - months * 30) <= 2) {
+      return months === 1 ? "1 mois" : `${months} mois`;
+    }
   }
   return `${days} jour${days > 1 ? "s" : ""}`;
 };
