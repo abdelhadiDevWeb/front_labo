@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import DashboardModal from "@/components/DashboardModal";
+import PdfViewerModal from "@/components/PdfViewerModal";
 import {
   Package,
   Filter,
@@ -2139,7 +2140,14 @@ function PublicitePageContent() {
               </form>
       </DashboardModal>
 
-
+      <PdfViewerModal
+        open={Boolean(fichePdfViewer)}
+        onClose={() => setFichePdfViewer(null)}
+        url={fichePdfViewer?.url}
+        title={fichePdfViewer?.title ?? "Fiche technique"}
+        tone="supplier"
+        zIndexClassName="z-[10020]"
+      />
     </div>
   );
 }

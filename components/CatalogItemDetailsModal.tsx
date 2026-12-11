@@ -9,7 +9,6 @@ import {
   Tag,
   Clock,
   FileText,
-  ExternalLink,
   MapPin,
   ShoppingCart,
 } from "lucide-react";
@@ -19,6 +18,7 @@ import UniqueDataFields from "@/components/UniqueDataFields";
 import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
+import PdfViewerModal from "@/components/PdfViewerModal";
 import { useCart } from "@/contexts/CartContext";
 import LoginAlert from "@/components/LoginAlert";
 import RecommendedBadge from "@/components/RecommendedBadge";
@@ -295,56 +295,13 @@ export default function CatalogItemDetailsModal({
         </div>
       </div>
 
-      {showPdf && fichePdfUrl && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/60 z-[60]"
-            onClick={() => setShowPdf(false)}
-            aria-hidden
-          />
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6">
-            <div
-              className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="bg-gradient-to-r from-emerald-600 to-green-600 px-5 py-4 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileText className="w-5 h-5 text-white shrink-0" />
-                  <h3 className="text-lg font-bold text-white truncate">
-                    {item.name} — Fiche technique
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={fichePdfUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/20 text-white text-sm font-medium hover:bg-white/30 transition-colors"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    Nouvel onglet
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setShowPdf(false)}
-                    className="text-white/80 hover:text-white hover:bg-white/20 p-2 rounded-lg"
-                    aria-label="Fermer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-              <div className="flex-1 bg-gray-100 min-h-0">
-                <iframe
-                  src={fichePdfUrl}
-                  title="Fiche technique PDF"
-                  className="w-full h-full border-0"
-                />
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+      <PdfViewerModal
+        open={showPdf && Boolean(fichePdfUrl)}
+        onClose={() => setShowPdf(false)}
+        url={fichePdfUrl}
+        title={`${item.name} — Fiche technique`}
+        tone="neutral"
+      />
 
       <LoginAlert
         isOpen={loginAlertOpen}

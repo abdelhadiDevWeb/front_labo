@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ExternalLink, FileText, Loader2, Upload } from "lucide-react";
-import DashboardModal from "@/components/DashboardModal";
+import { FileText, Loader2, Upload } from "lucide-react";
+import PdfViewerModal from "@/components/PdfViewerModal";
 
 type FicheTechniquePanelProps = {
   /** Same-origin `/api/files/...` URL, or null when empty */
@@ -80,33 +80,14 @@ export default function FicheTechniquePanel({
     }
   };
 
-  const pdfModal = showPdf && pdfUrl && (
-    <DashboardModal
-      open
+  const pdfModal = (
+    <PdfViewerModal
+      open={showPdf && Boolean(pdfUrl)}
       onClose={() => setShowPdf(false)}
+      url={pdfUrl}
       title={title}
-      icon={<FileText className="h-5 w-5" />}
       tone="supplier"
-      size="xl"
-      bodyClassName="!p-0 bg-gray-100"
-      footer={
-        <a
-          href={pdfUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-green-700 sm:ml-auto sm:w-auto"
-        >
-          <ExternalLink className="h-4 w-4" />
-          Nouvel onglet
-        </a>
-      }
-    >
-      <iframe
-        src={`${pdfUrl}#toolbar=1&navpanes=0`}
-        title={title}
-        className="block h-[65dvh] w-full border-0 sm:h-[70vh]"
-      />
-    </DashboardModal>
+    />
   );
 
   return (

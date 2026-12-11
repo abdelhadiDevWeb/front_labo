@@ -24,7 +24,6 @@ import {
   Sparkles,
   Crown,
   FileText,
-  ExternalLink,
   FlaskConical,
   Layers,
   Upload,
@@ -36,6 +35,7 @@ import {
 } from "lucide-react";
 import ExpandableValue from "@/components/ExpandableValue";
 import DashboardModal from "@/components/DashboardModal";
+import PdfViewerModal from "@/components/PdfViewerModal";
 import {
   getSupplierCatalogCounts,
   getSupplierProducts,
@@ -2555,47 +2555,14 @@ function ProductsPageContent() {
         ) : null}
       </DashboardModal>
 
-      <DashboardModal
-        open={!!fichePdfViewer}
+      <PdfViewerModal
+        open={Boolean(fichePdfViewer)}
         onClose={() => setFichePdfViewer(null)}
-        title={fichePdfViewer?.title ?? ""}
-        icon={<FileText className="h-5 w-5" />}
+        url={fichePdfViewer?.url}
+        title={fichePdfViewer?.title ?? "Fiche technique"}
         tone="supplier"
-        size="xl"
         zIndexClassName="z-[10020]"
-        bodyClassName="!p-0 bg-gray-100"
-        footer={
-          fichePdfViewer ? (
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => setFichePdfViewer(null)}
-                className="w-full rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 sm:w-auto"
-              >
-                Fermer
-              </button>
-              <a
-                href={fichePdfViewer.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-800 sm:w-auto"
-              >
-                <ExternalLink className="w-4 h-4" />
-                Nouvel onglet
-              </a>
-            </div>
-          ) : null
-        }
-      >
-        {fichePdfViewer ? (
-          <iframe
-            src={`${fichePdfViewer.url}#toolbar=1&navpanes=0`}
-            title={fichePdfViewer.title}
-            className="h-[65vh] w-full border-0"
-            // Same-origin /api/files PDF — required for CSP frame-src 'self'
-          />
-        ) : null}
-      </DashboardModal>
+      />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getSessionRole } from "@/lib/api";
+import { getProfile, getSessionRole } from "@/lib/api";
 import {
   emitRealtime,
   subscribeRealtime,
@@ -48,6 +48,8 @@ export type CallPeer = {
   lastName?: string;
   email?: string;
   role: "client" | "supplier";
+  /** Relative uploads path (e.g. profile/x.jpg) — shown when camera is off */
+  profileImage?: string | null;
 };
 
 export type CallPhase =
@@ -69,6 +71,8 @@ type CallContextValue = {
   phase: CallPhase;
   media: CallMedia;
   peer: CallPeer | null;
+  /** Logged-in user's avatar (for local PiP when camera is off) */
+  selfProfileImage: string | null;
   muted: boolean;
   cameraOff: boolean;
   error: string | null;
@@ -94,6 +98,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<CallPhase>("idle");
   const [media, setMedia] = useState<CallMedia>("video");
   const [peer, setPeer] = useState<CallPeer | null>(null);
+  const [selfProfileImage, setSelfProfileImage] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -601,10 +606,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
         setEnabled(true);
         setSessionRole(session.role);
         setSelfId(session.id ? String(session.id) : null);
+        const profile = await getProfile();
+        if (cancelled) return;
+        const img =
+          profile.success && profile.data
+            ? (profile.data as { profileImage?: string | null }).profileImage ||
+              null
+            : null;
+        setSelfProfileImage(img);
       } else {
         setEnabled(false);
         setSessionRole(null);
         setSelfId(null);
+        setSelfProfileImage(null);
       }
     })();
     return () => {
@@ -848,6 +862,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       phase,
       media,
       peer,
+      selfProfileImage,
       muted,
       cameraOff,
       error,
@@ -866,6 +881,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       phase,
       media,
       peer,
+      selfProfileImage,
       muted,
       cameraOff,
       error,

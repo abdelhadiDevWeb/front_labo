@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { FileText, Lock } from "lucide-react";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/lib/fiche-technique-url";
 import { getMediaUrl } from "@/lib/media-url";
 import AntiCapturePrice from "@/components/AntiCapturePrice";
+import PdfViewerModal from "@/components/PdfViewerModal";
 
 type Props = {
   data: Record<string, unknown> | null | undefined;
@@ -29,6 +31,8 @@ type Props = {
    */
   guestOnly?: boolean;
   loginHref?: string;
+  /** Modal header tone when opening a fiche PDF */
+  pdfTone?: "admin" | "supplier" | "neutral";
 };
 
 export default function UniqueDataFields({
@@ -40,7 +44,12 @@ export default function UniqueDataFields({
   protectPrices = false,
   guestOnly = false,
   loginHref = "/login",
+  pdfTone = "neutral",
 }: Props) {
+  const [pdfViewer, setPdfViewer] = useState<{ url: string; title: string } | null>(
+    null
+  );
+
   const entries = guestOnly
     ? getGuestUniqueDataEntries(data)
     : getUniqueDataEntries(data, { max, excludeKeys }).filter(
@@ -77,16 +86,17 @@ export default function UniqueDataFields({
                     className="ml-auto"
                   />
                 ) : isFiche && pdfUrl ? (
-                  <a
-                    href={pdfUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPdfViewer({ url: pdfUrl, title: key });
+                    }}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] sm:text-xs font-semibold hover:bg-emerald-700 transition-colors shrink-0"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     Voir le PDF
-                  </a>
+                  </button>
                 ) : isFicheTechniqueField(key) ? (
                   <span className="text-gray-400 text-xs italic">Non disponible</span>
                 ) : (
@@ -114,6 +124,14 @@ export default function UniqueDataFields({
           </p>
         </div>
       ) : null}
+
+      <PdfViewerModal
+        open={Boolean(pdfViewer)}
+        onClose={() => setPdfViewer(null)}
+        url={pdfViewer?.url}
+        title={pdfViewer?.title || "Fiche technique"}
+        tone={pdfTone}
+      />
     </div>
   );
 }
