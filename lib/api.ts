@@ -1173,11 +1173,17 @@ export const getSupplierProductById = async (
     });
     const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
+      const message =
+        (typeof result?.message === "string" && result.message) ||
+        "Failed to fetch product";
+      console.warn("[getSupplierProductById] API rejected", {
+        productId,
+        status: response.status,
+        reason: message,
+      });
       return {
         success: false,
-        message:
-          (typeof result?.message === "string" && result.message) ||
-          "Failed to fetch product",
+        message,
       };
     }
 
@@ -1191,11 +1197,23 @@ export const getSupplierProductById = async (
         : null;
 
     if (!productRaw || typeof productRaw !== "object") {
+      console.warn("[getSupplierProductById] missing product in response", {
+        productId,
+        reason: "response.data.product is missing or invalid",
+        dataKeys:
+          data && typeof data === "object" ? Object.keys(data as object) : null,
+      });
       return { success: false, message: "Produit non trouvé" };
     }
 
     const id = safeApiId(productRaw.id) || safeApiId(productRaw._id) || "";
     if (!id) {
+      console.warn("[getSupplierProductById] product has no usable id", {
+        productId,
+        reason: "product.id and product._id are empty",
+        rawId: productRaw.id,
+        raw_id: (productRaw as { _id?: unknown })._id,
+      });
       return { success: false, message: "Produit invalide" };
     }
 
@@ -1235,7 +1253,11 @@ export const getSupplierProductById = async (
       data: { product },
     };
   } catch (error) {
-    console.error("Error fetching supplier product by id:", error);
+    console.error("[getSupplierProductById] crash", {
+      productId,
+      error,
+      reason: error instanceof Error ? error.message : String(error),
+    });
     return {
       success: false,
       message: "Network error while fetching product",
@@ -1481,26 +1503,68 @@ export const getSupplierMachineById = async (
   machineId: string
 ): Promise<ApiResponse<{ machine: UniqueDataItem }>> => {
   try {
+    if (!machineId) {
+      return { success: false, message: "Machine invalide" };
+    }
     const response = await apiFetch(`${getApiBaseUrl()}/machines/${machineId}`, {
       method: "GET",
       credentials: "include",
     });
-    const result = await response.json();
+    const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
+      const message =
+        (typeof result?.message === "string" && result.message) ||
+        "Failed to fetch machine";
+      console.warn("[getSupplierMachineById] API rejected", {
+        machineId,
+        status: response.status,
+        reason: message,
+      });
       return {
         success: false,
-        message: result.message || "Failed to fetch machine",
+        message,
       };
+    }
+    const data = result?.data;
+    const machine =
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      (data as { machine?: unknown }).machine &&
+      typeof (data as { machine?: unknown }).machine === "object"
+        ? ((data as { machine: UniqueDataItem }).machine)
+        : null;
+    if (!machine) {
+      console.warn("[getSupplierMachineById] missing machine in response", {
+        machineId,
+        reason: "response.data.machine is missing or invalid",
+      });
+      return { success: false, message: "Machine introuvable" };
+    }
+    const id = safeApiId((machine as UniqueDataItem & { _id?: unknown }).id) ||
+      safeApiId((machine as UniqueDataItem & { _id?: unknown })._id) ||
+      "";
+    if (!id) {
+      console.warn("[getSupplierMachineById] machine has no usable id", {
+        machineId,
+        reason: "machine.id and machine._id are empty",
+      });
+      return { success: false, message: "Machine invalide" };
     }
     return {
       success: true,
-      message: result.message || "OK",
+      message:
+        (typeof result?.message === "string" && result.message) || "OK",
       data: {
-        machine: result.data.machine,
+        machine: { ...machine, id },
       },
     };
   } catch (error) {
-    console.error("Error fetching supplier machine by id:", error);
+    console.error("[getSupplierMachineById] crash", {
+      machineId,
+      error,
+      reason: error instanceof Error ? error.message : String(error),
+    });
     return {
       success: false,
       message: "Network error while fetching machine",
@@ -1616,26 +1680,68 @@ export const getSupplierServiceById = async (
   serviceId: string
 ): Promise<ApiResponse<{ service: UniqueDataItem }>> => {
   try {
+    if (!serviceId) {
+      return { success: false, message: "Service invalide" };
+    }
     const response = await apiFetch(`${getApiBaseUrl()}/services/${serviceId}`, {
       method: "GET",
       credentials: "include",
     });
-    const result = await response.json();
+    const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
+      const message =
+        (typeof result?.message === "string" && result.message) ||
+        "Failed to fetch service";
+      console.warn("[getSupplierServiceById] API rejected", {
+        serviceId,
+        status: response.status,
+        reason: message,
+      });
       return {
         success: false,
-        message: result.message || "Failed to fetch service",
+        message,
       };
+    }
+    const data = result?.data;
+    const service =
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      (data as { service?: unknown }).service &&
+      typeof (data as { service?: unknown }).service === "object"
+        ? ((data as { service: UniqueDataItem }).service)
+        : null;
+    if (!service) {
+      console.warn("[getSupplierServiceById] missing service in response", {
+        serviceId,
+        reason: "response.data.service is missing or invalid",
+      });
+      return { success: false, message: "Service introuvable" };
+    }
+    const id = safeApiId((service as UniqueDataItem & { _id?: unknown }).id) ||
+      safeApiId((service as UniqueDataItem & { _id?: unknown })._id) ||
+      "";
+    if (!id) {
+      console.warn("[getSupplierServiceById] service has no usable id", {
+        serviceId,
+        reason: "service.id and service._id are empty",
+      });
+      return { success: false, message: "Service invalide" };
     }
     return {
       success: true,
-      message: result.message || "OK",
+      message:
+        (typeof result?.message === "string" && result.message) || "OK",
       data: {
-        service: result.data.service,
+        service: { ...service, id },
       },
     };
   } catch (error) {
-    console.error("Error fetching supplier service by id:", error);
+    console.error("[getSupplierServiceById] crash", {
+      serviceId,
+      error,
+      reason: error instanceof Error ? error.message : String(error),
+    });
     return {
       success: false,
       message: "Network error while fetching service",

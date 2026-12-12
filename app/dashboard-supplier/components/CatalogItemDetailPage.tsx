@@ -130,7 +130,15 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
       if (kind === "machine") {
         const result = await getSupplierMachineById(itemId);
         if (!result.success || !result.data?.machine) {
-          setError(result.message || labels.notFound);
+          const reason = result.message || labels.notFound;
+          console.warn("[CatalogDetail] machine load failed", {
+            itemId,
+            kind,
+            reason,
+            success: result.success,
+            hasMachine: Boolean(result.data?.machine),
+          });
+          setError(reason);
           setItem(null);
           return;
         }
@@ -139,7 +147,15 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
       } else {
         const result = await getSupplierServiceById(itemId);
         if (!result.success || !result.data?.service) {
-          setError(result.message || labels.notFound);
+          const reason = result.message || labels.notFound;
+          console.warn("[CatalogDetail] service load failed", {
+            itemId,
+            kind,
+            reason,
+            success: result.success,
+            hasService: Boolean(result.data?.service),
+          });
+          setError(reason);
           setItem(null);
           return;
         }
@@ -147,7 +163,12 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
         setFieldValues(buildFieldValues(result.data.service.unique_data || {}));
       }
     } catch (err) {
-      console.error("Load catalog item error:", err);
+      console.error("[CatalogDetail] load crash", {
+        itemId,
+        kind,
+        error: err,
+        reason: err instanceof Error ? err.message : String(err),
+      });
       setError("Une erreur est survenue");
       setItem(null);
     } finally {
