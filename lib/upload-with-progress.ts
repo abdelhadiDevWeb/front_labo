@@ -25,9 +25,13 @@ export type UploadProgressResult<T = unknown> = {
 export const uploadFormDataWithProgress = <T = unknown>(
   url: string,
   formData: FormData,
-  onProgress: (percent: number) => void
+  onProgress?: (percent: number) => void
 ): Promise<UploadProgressResult<T>> =>
   new Promise((resolve, reject) => {
+    const report = (percent: number) => {
+      onProgress?.(percent);
+    };
+
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.withCredentials = true;
@@ -39,17 +43,17 @@ export const uploadFormDataWithProgress = <T = unknown>(
 
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable) {
-        onProgress(Math.min(90, 10));
+        report(Math.min(90, 10));
         return;
       }
       // Reserve 100% for a successful server response
       const ratio = event.total > 0 ? event.loaded / event.total : 0;
-      onProgress(Math.min(95, Math.round(ratio * 95)));
+      report(Math.min(95, Math.round(ratio * 95)));
     };
 
     xhr.upload.onload = () => {
       // Bytes sent — waiting for server processing
-      onProgress(96);
+      report(96);
     };
 
     xhr.onerror = () => {
@@ -70,11 +74,11 @@ export const uploadFormDataWithProgress = <T = unknown>(
 
       const ok = xhr.status >= 200 && xhr.status < 300;
       if (ok) {
-        onProgress(100);
+        report(100);
       }
       resolve({ ok, status: xhr.status, data });
     };
 
-    onProgress(1);
+    report(1);
     xhr.send(formData);
   });

@@ -2518,7 +2518,7 @@ export const uploadLiveRecording = async (
     }
     return {
       success: true,
-      message: data.message,
+      message: data.message || "OK",
       data: data.data,
     };
   } catch (error) {
