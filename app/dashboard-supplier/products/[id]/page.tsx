@@ -113,13 +113,24 @@ export default function ProductDetailPage() {
           setProduct(result.data.product);
           setEditFormData(buildEditForm(result.data.product));
         } else {
+          const reason = result.message || "Produit non trouvé";
+          console.warn("[ProductDetail] load failed", {
+            productId,
+            reason,
+            success: result.success,
+            hasProduct: Boolean(result.data?.product),
+          });
           setProduct(null);
-          setError(result.message || "Produit non trouvé");
+          setError(reason);
         }
       } catch (err) {
         setProduct(null);
         setError("Une erreur est survenue");
-        console.error("Load product error:", err);
+        console.error("[ProductDetail] load crash", {
+          productId,
+          error: err,
+          reason: err instanceof Error ? err.message : String(err),
+        });
       } finally {
         setIsLoading(false);
       }
