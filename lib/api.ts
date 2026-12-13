@@ -1185,8 +1185,8 @@ export const getSupplierProductById = async (
   productId: string
 ): Promise<ApiResponse<{ product: Product }>> => {
   try {
-    const id = normalizeMongoObjectId(productId);
-    if (!id) {
+    const routeId = normalizeMongoObjectId(productId);
+    if (!routeId) {
       console.warn("[getSupplierProductById] API rejected", {
         productId,
         status: 400,
@@ -1195,7 +1195,7 @@ export const getSupplierProductById = async (
       return { success: false, message: "Produit invalide" };
     }
     const response = await apiFetch(
-      `${getApiBaseUrl()}/products/${encodeURIComponent(id)}`,
+      `${getApiBaseUrl()}/products/${encodeURIComponent(routeId)}`,
       {
         method: "GET",
         credentials: "include",
@@ -1207,7 +1207,7 @@ export const getSupplierProductById = async (
         (typeof result?.message === "string" && result.message) ||
         "Failed to fetch product";
       console.warn("[getSupplierProductById] API rejected", {
-        productId: id,
+        productId: routeId,
         status: response.status,
         reason: message,
       });
@@ -1236,8 +1236,8 @@ export const getSupplierProductById = async (
       return { success: false, message: "Produit non trouvé" };
     }
 
-    const id = safeApiId(productRaw.id) || safeApiId(productRaw._id) || "";
-    if (!id) {
+    const resolvedId = safeApiId(productRaw.id) || safeApiId(productRaw._id) || "";
+    if (!resolvedId) {
       console.warn("[getSupplierProductById] product has no usable id", {
         productId,
         reason: "product.id and product._id are empty",
@@ -1261,7 +1261,7 @@ export const getSupplierProductById = async (
 
     const product: Product = {
       ...productRaw,
-      id,
+      id: resolvedId,
       name: productRaw.name || "",
       brand: productRaw.brand || "",
       category: productRaw.category || "",
@@ -1533,8 +1533,8 @@ export const getSupplierMachineById = async (
   machineId: string
 ): Promise<ApiResponse<{ machine: UniqueDataItem }>> => {
   try {
-    const id = normalizeMongoObjectId(machineId);
-    if (!id) {
+    const routeId = normalizeMongoObjectId(machineId);
+    if (!routeId) {
       console.warn("[getSupplierMachineById] API rejected", {
         machineId,
         status: 400,
@@ -1543,7 +1543,7 @@ export const getSupplierMachineById = async (
       return { success: false, message: "Machine invalide" };
     }
     const response = await apiFetch(
-      `${getApiBaseUrl()}/machines/${encodeURIComponent(id)}`,
+      `${getApiBaseUrl()}/machines/${encodeURIComponent(routeId)}`,
       {
         method: "GET",
         credentials: "include",
@@ -1555,7 +1555,7 @@ export const getSupplierMachineById = async (
         (typeof result?.message === "string" && result.message) ||
         "Failed to fetch machine";
       console.warn("[getSupplierMachineById] API rejected", {
-        machineId: id,
+        machineId: routeId,
         status: response.status,
         reason: message,
       });
@@ -1580,10 +1580,10 @@ export const getSupplierMachineById = async (
       });
       return { success: false, message: "Machine introuvable" };
     }
-    const id = safeApiId((machine as UniqueDataItem & { _id?: unknown }).id) ||
+    const resolvedId = safeApiId((machine as UniqueDataItem & { _id?: unknown }).id) ||
       safeApiId((machine as UniqueDataItem & { _id?: unknown })._id) ||
       "";
-    if (!id) {
+    if (!resolvedId) {
       console.warn("[getSupplierMachineById] machine has no usable id", {
         machineId,
         reason: "machine.id and machine._id are empty",
@@ -1595,7 +1595,7 @@ export const getSupplierMachineById = async (
       message:
         (typeof result?.message === "string" && result.message) || "OK",
       data: {
-        machine: { ...machine, id },
+        machine: { ...machine, id: resolvedId },
       },
     };
   } catch (error) {
@@ -1719,8 +1719,8 @@ export const getSupplierServiceById = async (
   serviceId: string
 ): Promise<ApiResponse<{ service: UniqueDataItem }>> => {
   try {
-    const id = normalizeMongoObjectId(serviceId);
-    if (!id) {
+    const routeId = normalizeMongoObjectId(serviceId);
+    if (!routeId) {
       console.warn("[getSupplierServiceById] API rejected", {
         serviceId,
         status: 400,
@@ -1729,7 +1729,7 @@ export const getSupplierServiceById = async (
       return { success: false, message: "Service invalide" };
     }
     const response = await apiFetch(
-      `${getApiBaseUrl()}/services/${encodeURIComponent(id)}`,
+      `${getApiBaseUrl()}/services/${encodeURIComponent(routeId)}`,
       {
         method: "GET",
         credentials: "include",
@@ -1766,10 +1766,10 @@ export const getSupplierServiceById = async (
       });
       return { success: false, message: "Service introuvable" };
     }
-    const id = safeApiId((service as UniqueDataItem & { _id?: unknown }).id) ||
+    const resolvedId = safeApiId((service as UniqueDataItem & { _id?: unknown }).id) ||
       safeApiId((service as UniqueDataItem & { _id?: unknown })._id) ||
       "";
-    if (!id) {
+    if (!resolvedId) {
       console.warn("[getSupplierServiceById] service has no usable id", {
         serviceId,
         reason: "service.id and service._id are empty",
@@ -1781,7 +1781,7 @@ export const getSupplierServiceById = async (
       message:
         (typeof result?.message === "string" && result.message) || "OK",
       data: {
-        service: { ...service, id },
+        service: { ...service, id: resolvedId },
       },
     };
   } catch (error) {
