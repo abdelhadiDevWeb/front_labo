@@ -1159,25 +1159,55 @@ const safeApiId = (value: unknown): string | null => {
   return null;
 };
 
+const MONGO_OBJECT_ID_RE = /^[a-fA-F0-9]{24}$/;
+
+/**
+ * Normalize a route/API catalog id to a 24-char hex ObjectId.
+ * Rejects mojibake from ObjectId Buffer→UTF-8 (e.g. "k�OI…") that caused
+ * getSupplierProductById → 400 "Produit invalide".
+ */
+export const normalizeMongoObjectId = (value: unknown): string | null => {
+  const raw = safeApiId(value);
+  if (!raw) return null;
+  let candidate = raw;
+  if (/%[0-9A-Fa-f]{2}/.test(candidate)) {
+    try {
+      candidate = decodeURIComponent(candidate).trim();
+    } catch {
+      /* keep original */
+    }
+  }
+  return MONGO_OBJECT_ID_RE.test(candidate) ? candidate : null;
+};
+
 /** Fetch one owned product by id (avoids list pagination misses). */
 export const getSupplierProductById = async (
   productId: string
 ): Promise<ApiResponse<{ product: Product }>> => {
   try {
-    if (!productId) {
+    const id = normalizeMongoObjectId(productId);
+    if (!id) {
+      console.warn("[getSupplierProductById] API rejected", {
+        productId,
+        status: 400,
+        reason: "Produit invalide",
+      });
       return { success: false, message: "Produit invalide" };
     }
-    const response = await apiFetch(`${getApiBaseUrl()}/products/${productId}`, {
-      method: "GET",
-      credentials: "include",
-    });
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/products/${encodeURIComponent(id)}`,
+      {
+        method: "GET",
+        credentials: "include",
+      }
+    );
     const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
       const message =
         (typeof result?.message === "string" && result.message) ||
         "Failed to fetch product";
       console.warn("[getSupplierProductById] API rejected", {
-        productId,
+        productId: id,
         status: response.status,
         reason: message,
       });
@@ -1503,20 +1533,29 @@ export const getSupplierMachineById = async (
   machineId: string
 ): Promise<ApiResponse<{ machine: UniqueDataItem }>> => {
   try {
-    if (!machineId) {
+    const id = normalizeMongoObjectId(machineId);
+    if (!id) {
+      console.warn("[getSupplierMachineById] API rejected", {
+        machineId,
+        status: 400,
+        reason: "Machine invalide",
+      });
       return { success: false, message: "Machine invalide" };
     }
-    const response = await apiFetch(`${getApiBaseUrl()}/machines/${machineId}`, {
-      method: "GET",
-      credentials: "include",
-    });
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/machines/${encodeURIComponent(id)}`,
+      {
+        method: "GET",
+        credentials: "include",
+      }
+    );
     const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
       const message =
         (typeof result?.message === "string" && result.message) ||
         "Failed to fetch machine";
       console.warn("[getSupplierMachineById] API rejected", {
-        machineId,
+        machineId: id,
         status: response.status,
         reason: message,
       });
@@ -1680,13 +1719,22 @@ export const getSupplierServiceById = async (
   serviceId: string
 ): Promise<ApiResponse<{ service: UniqueDataItem }>> => {
   try {
-    if (!serviceId) {
+    const id = normalizeMongoObjectId(serviceId);
+    if (!id) {
+      console.warn("[getSupplierServiceById] API rejected", {
+        serviceId,
+        status: 400,
+        reason: "Service invalide",
+      });
       return { success: false, message: "Service invalide" };
     }
-    const response = await apiFetch(`${getApiBaseUrl()}/services/${serviceId}`, {
-      method: "GET",
-      credentials: "include",
-    });
+    const response = await apiFetch(
+      `${getApiBaseUrl()}/services/${encodeURIComponent(id)}`,
+      {
+        method: "GET",
+        credentials: "include",
+      }
+    );
     const result = await response.json().catch(() => ({} as Record<string, unknown>));
     if (!response.ok) {
       const message =

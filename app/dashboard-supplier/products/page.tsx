@@ -106,12 +106,14 @@ interface MarketplaceItem {
 const kindToCategoryType = (kind: MarketplaceKind): Category["type_catgory"] =>
   kind === "service" ? "services" : kind;
 
-const itemDetailPath = (type: MarketplaceKind, id: string) =>
-  type === "product"
-    ? `/dashboard-supplier/products/${id}`
+const itemDetailPath = (type: MarketplaceKind, id: string) => {
+  const safeId = encodeURIComponent(String(id || "").trim());
+  return type === "product"
+    ? `/dashboard-supplier/products/${safeId}`
     : type === "machine"
-      ? `/dashboard-supplier/machines/${id}`
-      : `/dashboard-supplier/services/${id}`;
+      ? `/dashboard-supplier/machines/${safeId}`
+      : `/dashboard-supplier/services/${safeId}`;
+};
 
 const pickHistoryItemName = (item: HistoryXlsItem): string => {
   if (item.name && String(item.name).trim()) return String(item.name).trim();
@@ -1855,13 +1857,7 @@ function ProductsPageContent() {
             <button
               type="button"
               onClick={() => {
-                if (item.kind === "product") {
-                  router.push(`/dashboard-supplier/products/${item.id}`);
-                } else if (item.kind === "machine") {
-                  router.push(`/dashboard-supplier/machines/${item.id}`);
-                } else {
-                  router.push(`/dashboard-supplier/services/${item.id}`);
-                }
+                router.push(itemDetailPath(item.kind, String(item.id)));
               }}
               className="w-full px-4 py-2.5 bg-gradient-to-r from-green-700 to-emerald-800 text-white rounded-xl font-semibold hover:from-green-800 hover:to-emerald-900 transition-all flex items-center justify-center gap-2"
             >

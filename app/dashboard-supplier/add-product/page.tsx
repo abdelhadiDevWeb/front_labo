@@ -80,12 +80,14 @@ const historyTypeBadge = (type: HistoryXlsRecord["type"]) =>
       ? "bg-green-100 text-green-700"
       : "bg-amber-100 text-amber-800";
 
-const itemDetailPath = (type: HistoryXlsRecord["type"], id: string) =>
-  type === "product"
-    ? `/dashboard-supplier/products/${id}`
+const itemDetailPath = (type: HistoryXlsRecord["type"], id: string) => {
+  const safeId = encodeURIComponent(String(id || "").trim());
+  return type === "product"
+    ? `/dashboard-supplier/products/${safeId}`
     : type === "machine"
-      ? `/dashboard-supplier/machines/${id}`
-      : `/dashboard-supplier/services/${id}`;
+      ? `/dashboard-supplier/machines/${safeId}`
+      : `/dashboard-supplier/services/${safeId}`;
+};
 
 const pickItemName = (item: HistoryXlsItem): string => {
   if (item.name && String(item.name).trim()) return String(item.name).trim();
