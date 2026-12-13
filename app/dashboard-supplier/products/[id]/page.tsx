@@ -22,7 +22,13 @@ import {
   Play,
   FlaskConical,
 } from "lucide-react";
-import { getSupplierProductById, Product, updateProduct, deleteProduct } from "@/lib/api";
+import {
+  getSupplierProductById,
+  normalizeMongoObjectId,
+  Product,
+  updateProduct,
+  deleteProduct,
+} from "@/lib/api";
 import { LABO_TYPE_OPTIONS, isLaboTypeValue, type LaboTypeValue } from "@/lib/labo-types";
 import { getMediaUrl } from "@/lib/media-url";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
@@ -33,7 +39,7 @@ import OrderLimitControl from "@/components/supplier/OrderLimitControl";
 export default function ProductDetailPage() {
   const router = useRouter();
   const params = useParams();
-  const productId = params.id as string;
+  const productId = normalizeMongoObjectId(params.id) || "";
 
   const [product, setProduct] = useState<Product | null>(null);
   const [isLoading, setIsLoading] = useState(true);

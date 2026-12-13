@@ -15,6 +15,7 @@ import {
   UniqueDataItem,
   getSupplierMachineById,
   getSupplierServiceById,
+  normalizeMongoObjectId,
   updateMachine,
   updateService,
   deleteMachine,
@@ -83,7 +84,7 @@ const getImages = (data: Record<string, unknown>): string[] => {
 export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
   const router = useRouter();
   const params = useParams();
-  const itemId = params.id as string;
+  const itemId = normalizeMongoObjectId(params.id) || "";
 
   const [item, setItem] = useState<UniqueDataItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -177,7 +178,13 @@ export default function CatalogItemDetailPage({ kind }: { kind: CatalogKind }) {
   };
 
   useEffect(() => {
-    if (itemId) loadItem();
+    if (!itemId) {
+      setIsLoading(false);
+      setError(kind === "machine" ? "Machine invalide" : "Service invalide");
+      setItem(null);
+      return;
+    }
+    void loadItem();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, kind]);
 
