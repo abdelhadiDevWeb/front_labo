@@ -1,6 +1,15 @@
 "use client";
 
-import { X, ShoppingCart, Trash2, FileText, CheckCircle, Loader2 } from "lucide-react";
+import {
+  X,
+  ShoppingCart,
+  Trash2,
+  FileText,
+  CheckCircle,
+  Loader2,
+  Home,
+  ClipboardList,
+} from "lucide-react";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/contexts/CartContext";
@@ -13,10 +22,29 @@ interface CartPanelProps {
   onClose: () => void;
 }
 
+/** Summary shown in the confirmation modal once at least one reserve was created. */
+interface OrderSuccessSummary {
+  /** Number of reserves created (one per supplier). */
+  count: number;
+  /** Total of the reserved lines (products + machines only). */
+  total: number;
+  /** Errors for suppliers whose reserve could not be created (partial success). */
+  errors: string[];
+}
+
+const parseItemPrice = (price: string | number): number => {
+  if (typeof price === "number") return Number.isFinite(price) ? price : 0;
+  const parsed = parseFloat(
+    String(price).replace("€", "").replace("DA", "").replace(",", ".").trim()
+  );
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
 export default function CartPanel({ isOpen, onClose }: CartPanelProps) {
   const { cartItems, removeFromCart, updateQuantity, getTotalPrice, clearReservableItems } = useCart();
   const [showInvoice, setShowInvoice] = useState(false);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
+  const [orderSuccess, setOrderSuccess] = useState<OrderSuccessSummary | null>(null);
   const router = useRouter();
 
   // Reset invoice view when panel closes
@@ -152,10 +180,19 @@ export default function CartPanel({ isOpen, onClose }: CartPanelProps) {
       }
 
       if (orderIds.length > 0) {
+        const reservedTotal = reservableCartItems.reduce(
+          (sum, item) => sum + parseItemPrice(item.price) * (item.quantity || 1),
+          0
+        );
         setShowInvoice(false);
         clearReservableItems();
-        onClose();
-        router.push("/orders");
+        // Do NOT close the panel / navigate here: some parents unmount CartPanel on close,
+        // which would destroy the confirmation modal. The modal buttons close + navigate.
+        setOrderSuccess({
+          count: orderIds.length,
+          total: reservedTotal,
+          errors,
+        });
         return;
       }
 
@@ -174,6 +211,21 @@ export default function CartPanel({ isOpen, onClose }: CartPanelProps) {
 
   const handleCancelInvoice = () => {
     setShowInvoice(false);
+  };
+
+  const dismissOrderSuccess = () => {
+    setOrderSuccess(null);
+    onClose();
+  };
+
+  const handleGoHome = () => {
+    dismissOrderSuccess();
+    router.push("/home");
+  };
+
+  const handleGoOrders = () => {
+    dismissOrderSuccess();
+    router.push("/orders");
   };
 
   return (
@@ -475,6 +527,90 @@ export default function CartPanel({ isOpen, onClose }: CartPanelProps) {
           )}
         </div>
       </div>
+
+      {/* Order confirmation modal — outside the sliding panel (its transform would break `fixed`) */}
+      {orderSuccess && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-success-title"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="relative bg-gradient-to-r from-green-600 to-emerald-600 px-6 py-8 text-center text-white">
+              <button
+                type="button"
+                onClick={dismissOrderSuccess}
+                className="absolute right-3 top-3 rounded-lg p-2 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
+                aria-label="Fermer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-white/20">
+                <CheckCircle className="h-10 w-10" />
+              </div>
+              <h3 id="order-success-title" className="text-2xl font-bold">
+                Achat confirmé !
+              </h3>
+              <p className="mt-1 text-sm text-white/90">
+                {orderSuccess.count > 1
+                  ? `${orderSuccess.count} réserves ont été créées`
+                  : "Votre réserve a été créée"}
+              </p>
+            </div>
+
+            <div className="space-y-4 p-6">
+              <p className="text-center text-sm text-gray-600">
+                {orderSuccess.count > 1
+                  ? "Chaque fournisseur a été notifié. Vous serez averti dès qu'il aura accepté ou refusé votre réserve."
+                  : "Le fournisseur a été notifié. Vous serez averti dès qu'il aura accepté ou refusé votre réserve."}
+              </p>
+
+              <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                <span className="font-semibold text-gray-700">Total réservé</span>
+                <span className="text-xl font-bold text-green-700">
+                  {orderSuccess.total.toFixed(2)} DA
+                </span>
+              </div>
+
+              {orderSuccess.errors.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  <p className="mb-1 font-semibold">
+                    Certaines réserves n&apos;ont pas pu être créées :
+                  </p>
+                  <ul className="list-disc space-y-0.5 pl-5">
+                    {orderSuccess.errors.map((message, index) => (
+                      <li key={index}>{message}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs">
+                    Vous pouvez les ajouter de nouveau au panier et réessayer.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleGoOrders}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 px-6 py-3.5 font-bold text-white shadow-lg transition-all hover:from-blue-700 hover:to-cyan-700"
+                >
+                  <ClipboardList className="h-5 w-5" />
+                  Voir toutes mes réserves
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGoHome}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-gray-200 bg-white px-6 py-3 font-semibold text-gray-700 transition-all hover:border-blue-300 hover:text-blue-700"
+                >
+                  <Home className="h-5 w-5" />
+                  Retour à l&apos;accueil
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

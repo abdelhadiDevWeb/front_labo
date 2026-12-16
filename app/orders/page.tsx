@@ -32,13 +32,14 @@ interface Order {
     lineStatus?: "pending" | "accepted" | "rejected";
   }>;
   idBuyer: string;
+  /** Can be null when the supplier account no longer exists (failed populate). */
   idSupplier: {
     _id: string;
     firstName: string;
     lastName: string;
     email: string;
     phone?: string;
-  };
+  } | null;
   status: "en attente" | "refusée" | "en cours" | "on route" | "arrived";
   createdAt: string;
   updatedAt: string;
@@ -498,12 +499,12 @@ export default function OrdersPage() {
                         {getStatusBadge(order.status)}
                       </div>
                       <p className="text-sm text-gray-600">
-                        Fournisseur: {order.idSupplier.firstName} {order.idSupplier.lastName}
+                        Fournisseur: {order.idSupplier?.firstName} {order.idSupplier?.lastName}
                       </p>
-                      {order.idSupplier.phone && (
+                      {order.idSupplier?.phone && (
                         <p className="text-sm text-gray-600 flex items-center gap-1 mt-1">
                           <Phone className="w-3 h-3" />
-                          {order.idSupplier.phone}
+                          {order.idSupplier?.phone}
                         </p>
                       )}
                       <p className="text-sm text-gray-500 mt-1">
@@ -856,17 +857,17 @@ export default function OrdersPage() {
                           <h5 className="font-semibold text-gray-900">Fournisseur</h5>
                         </div>
                         <p className="text-gray-900 font-medium">
-                          {order.idSupplier.firstName} {order.idSupplier.lastName}
+                          {order.idSupplier?.firstName} {order.idSupplier?.lastName}
                         </p>
                         <div className="flex flex-wrap gap-4 mt-2 text-sm text-gray-600">
                           <div className="flex items-center gap-1 min-w-0">
                             <Mail className="w-4 h-4 shrink-0" />
-                            <span className="break-all">{order.idSupplier.email}</span>
+                            <span className="break-all">{order.idSupplier?.email}</span>
                           </div>
-                          {order.idSupplier.phone && (
+                          {order.idSupplier?.phone && (
                             <div className="flex items-center gap-1">
                               <Phone className="w-4 h-4" />
-                              <span>{order.idSupplier.phone}</span>
+                              <span>{order.idSupplier?.phone}</span>
                             </div>
                           )}
                         </div>
