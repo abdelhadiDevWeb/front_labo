@@ -1,19 +1,31 @@
+export type PdfJsRenderTask = {
+  promise: Promise<void>;
+  /** Abort an in-flight render (rejects `promise` with RenderingCancelledException). */
+  cancel: () => void;
+};
+
+export type PdfJsPage = {
+  getViewport: (opts: { scale: number }) => {
+    width: number;
+    height: number;
+  };
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: { width: number; height: number };
+  }) => PdfJsRenderTask;
+};
+
+export type PdfJsDocument = {
+  numPages: number;
+  getPage: (n: number) => Promise<PdfJsPage>;
+  /** Free the worker-side document (call when the viewer closes). */
+  destroy: () => Promise<void>;
+};
+
 type PdfJsLib = {
   GlobalWorkerOptions: { workerSrc: string };
   getDocument: (src: string | { data: ArrayBuffer } | { url: string }) => {
-    promise: Promise<{
-      numPages: number;
-      getPage: (n: number) => Promise<{
-        getViewport: (opts: { scale: number }) => {
-          width: number;
-          height: number;
-        };
-        render: (opts: {
-          canvasContext: CanvasRenderingContext2D;
-          viewport: { width: number; height: number };
-        }) => { promise: Promise<void> };
-      }>;
-    }>;
+    promise: Promise<PdfJsDocument>;
   };
 };
 
