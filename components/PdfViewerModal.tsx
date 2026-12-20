@@ -7,6 +7,7 @@ import DashboardModal, {
   type DashboardModalTone,
 } from "@/components/DashboardModal";
 import PdfInlineViewer from "@/components/PdfInlineViewer";
+import { lockBodyScroll } from "@/lib/body-scroll-lock";
 
 type Props = {
   open: boolean;
@@ -52,14 +53,13 @@ export default function PdfViewerModal({
 
   useEffect(() => {
     if (!ready) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prev;
+      releaseScroll();
       window.removeEventListener("keydown", onKey);
     };
   }, [ready, onClose]);

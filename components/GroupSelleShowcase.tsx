@@ -30,6 +30,7 @@ import UniqueDataFields from "@/components/UniqueDataFields";
 import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import PdfViewerModal from "@/components/PdfViewerModal";
+import { lockBodyScroll } from "@/lib/body-scroll-lock";
 
 function useCountdown(endTime: string) {
   const [now, setNow] = useState(() => Date.now());
@@ -192,9 +193,9 @@ function GroupSellDetailsModal({
     .filter(Boolean)
     .join(" · ");
 
+  useEffect(() => lockBodyScroll(), []);
+
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (showPdf) {
@@ -205,7 +206,6 @@ function GroupSellDetailsModal({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose, showPdf]);

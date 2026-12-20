@@ -19,6 +19,7 @@ import SupplierNameGate from "@/components/SupplierNameGate";
 import CatalogPrice, { useCanSeeCatalogPrice } from "@/components/CatalogPrice";
 import { getFicheTechniquePdfUrl } from "@/lib/fiche-technique-url";
 import PdfViewerModal from "@/components/PdfViewerModal";
+import { lockBodyScroll } from "@/lib/body-scroll-lock";
 import { useCart } from "@/contexts/CartContext";
 import LoginAlert from "@/components/LoginAlert";
 import RecommendedBadge from "@/components/RecommendedBadge";
@@ -84,9 +85,9 @@ export default function CatalogItemDetailsModal({
     onClose();
   };
 
+  useEffect(() => lockBodyScroll(), []);
+
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (showPdf) {
@@ -97,7 +98,6 @@ export default function CatalogItemDetailsModal({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose, showPdf]);
