@@ -4026,6 +4026,24 @@ export interface LoyaltyRecord {
   createdAt?: string | null;
 }
 
+/** One loyal client row from GET /loyalties (with lab profile + purchase stats). */
+export interface LoyalClientRow extends LoyaltyRecord {
+  client: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phone: string;
+    laboType: string | null;
+    wilaya: string | null;
+  };
+  totalSpent: number;
+  ordersCount: number;
+  productsCount: number;
+  lastOrderAt: string | null;
+  isLoyal: true;
+}
+
 export interface SupplierBuyerStatistics {
   period?: StatsPeriod;
   periodLabel?: string;
@@ -4155,6 +4173,59 @@ export const removeLoyalClient = async (
     return await response.json();
   } catch (error) {
     devError("Remove loyal client error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Supplier: all labs marked as loyal clients (optional name/email filter). */
+export const getLoyalClients = async (
+  q?: string
+): Promise<ApiResponse<{ loyalties: LoyalClientRow[]; total: number }>> => {
+  try {
+    const params = new URLSearchParams();
+    if (q?.trim()) params.set("q", q.trim());
+    const qs = params.toString();
+    const response = await apiFetch(`${getApiBaseUrl()}/loyalties${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les clients fidèles",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get loyal clients error:", error);
+    return {
+      success: false,
+      message: "Network error. Please check your connection.",
+    };
+  }
+};
+
+/** Supplier: ids of labs marked as loyal clients. */
+export const getLoyalClientIds = async (): Promise<ApiResponse<{ clientIds: string[] }>> => {
+  try {
+    const response = await apiFetch(`${getApiBaseUrl()}/loyalties/ids`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return {
+        success: false,
+        message: errorData.message || "Impossible de charger les clients fidèles",
+      };
+    }
+    return await response.json();
+  } catch (error) {
+    devError("Get loyal client ids error:", error);
     return {
       success: false,
       message: "Network error. Please check your connection.",

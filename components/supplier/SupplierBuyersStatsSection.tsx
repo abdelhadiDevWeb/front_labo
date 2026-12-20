@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -27,14 +27,20 @@ import {
   DollarSign,
   Check,
   User,
+  Heart,
+  HeartOff,
 } from "lucide-react";
 import {
   ClientData,
+  LoyalClientRow,
   StatsPeriod,
   SupplierBuyerStatistics,
   SupplierBuyerSummary,
+  addLoyalClient,
+  getLoyalClients,
   getSupplierBuyerStatistics,
   getSupplierBuyers,
+  removeLoyalClient,
 } from "@/lib/api";
 import { downloadSupplierBuyerStatisticsPdf } from "@/lib/supplier-buyer-statistics-pdf";
 import { collectPdfCharts } from "@/lib/pdf-report-charts";
@@ -110,6 +116,46 @@ export default function SupplierBuyersStatsSection({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfDone, setPdfDone] = useState(false);
   const detailRef = useRef<HTMLDivElement | null>(null);
+
+  const [loyalClients, setLoyalClients] = useState<LoyalClientRow[]>([]);
+  const [loyalLoading, setLoyalLoading] = useState(true);
+  const [loyalError, setLoyalError] = useState<string | null>(null);
+  const [togglingLoyalId, setTogglingLoyalId] = useState<string | null>(null);
+
+  const loyalIds = useMemo(
+    () => new Set(loyalClients.map((row) => row.client.id)),
+    [loyalClients]
+  );
+
+  const loadLoyalClients = useCallback(async () => {
+    const result = await getLoyalClients();
+    if (result.success && result.data) {
+      setLoyalClients(result.data.loyalties);
+    }
+    setLoyalLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadLoyalClients();
+  }, [loadLoyalClients]);
+
+  const toggleLoyal = async (clientId: string, makeLoyal: boolean) => {
+    if (togglingLoyalId) return;
+    setTogglingLoyalId(clientId);
+    setLoyalError(null);
+    const result = makeLoyal
+      ? await addLoyalClient(clientId)
+      : await removeLoyalClient(clientId);
+    if (result.success) {
+      setBuyers((prev) =>
+        prev.map((b) => (b.id === clientId ? { ...b, isLoyal: makeLoyal } : b))
+      );
+      await loadLoyalClients();
+    } else {
+      setLoyalError(result.message || "Action impossible, réessayez.");
+    }
+    setTogglingLoyalId(null);
+  };
 
   useEffect(() => {
     if (initialBuyerId) setSelectedBuyerId(initialBuyerId);
@@ -286,6 +332,89 @@ export default function SupplierBuyersStatsSection({
       </div>
 
       <div className="p-4 sm:p-6">
+        <div className="mb-6 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-100/70 px-4 py-3">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-amber-900 sm:text-base">
+              <Heart className="h-4 w-4 fill-current" />
+              Clients fidèles
+              {!loyalLoading ? (
+                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-amber-900">
+                  {loyalClients.length}
+                </span>
+              ) : null}
+            </h3>
+            <p className="text-xs text-amber-800">
+              Le badge « Fidèle » s&apos;affiche dans vos réserves, messages et notifications.
+            </p>
+          </div>
+          {loyalLoading ? (
+            <div className="flex justify-center py-6">
+              <Loader2 className="h-5 w-5 animate-spin text-amber-700" />
+            </div>
+          ) : loyalClients.length === 0 ? (
+            <p className="px-4 py-5 text-center text-sm text-amber-900/80">
+              Aucun client fidèle pour le moment. Cliquez sur « Fidèle » à côté d&apos;un client
+              dans la liste ci-dessous pour l&apos;ajouter.
+            </p>
+          ) : (
+            <ul className="divide-y divide-amber-100">
+              {loyalClients.map((row) => (
+                <li
+                  key={row.client.id}
+                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-semibold text-gray-900">
+                        {buyerName(row.client)}
+                      </span>
+                      <LoyalClientBadge compact />
+                    </div>
+                    <p className="truncate text-xs text-gray-600">
+                      {[row.client.email, row.client.wilaya].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {row.ordersCount} réserve{row.ordersCount > 1 ? "s" : ""} ·{" "}
+                      <span className="font-semibold text-green-700">
+                        {row.totalSpent.toFixed(2)} DA
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBuyerId(row.client.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Statistiques
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingLoyalId === row.client.id}
+                      onClick={() => void toggleLoyal(row.client.id, false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      {togglingLoyalId === row.client.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <HeartOff className="h-3.5 w-3.5" />
+                      )}
+                      Retirer
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {loyalError ? (
+          <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {loyalError}
+          </p>
+        ) : null}
+
         {isLoading ? (
           <div className="flex justify-center py-12">
             <Loader2 className="w-8 h-8 animate-spin text-green-600" />
@@ -367,14 +496,40 @@ export default function SupplierBuyersStatsSection({
                         : "—"}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBuyerId(buyer.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Statistiques
-                      </button>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={togglingLoyalId === buyer.id}
+                          onClick={() => void toggleLoyal(buyer.id, !buyer.isLoyal)}
+                          title={
+                            buyer.isLoyal
+                              ? "Retirer le badge Client fidèle"
+                              : "Marquer comme Client fidèle"
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50 ${
+                            buyer.isLoyal
+                              ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                              : "border border-amber-300 bg-white text-amber-800 hover:bg-amber-50"
+                          }`}
+                        >
+                          {togglingLoyalId === buyer.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Heart
+                              className={`w-3.5 h-3.5 ${buyer.isLoyal ? "fill-current" : ""}`}
+                            />
+                          )}
+                          {buyer.isLoyal ? "Fidèle" : "Marquer fidèle"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBuyerId(buyer.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Statistiques
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -392,6 +547,9 @@ export default function SupplierBuyersStatsSection({
           <>
             <span className="block uppercase tracking-wide">Statistiques client</span>
             {detail?.buyer.email && <span className="block truncate">{detail.buyer.email}</span>}
+            {selectedBuyerId && loyalIds.has(selectedBuyerId) ? (
+              <LoyalClientBadge compact className="mt-1" />
+            ) : null}
           </>
         }
         icon={
