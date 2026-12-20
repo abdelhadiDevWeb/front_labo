@@ -25,6 +25,7 @@ import LoginAlert from "@/components/LoginAlert";
 import RecommendedBadge from "@/components/RecommendedBadge";
 import StockAvailabilityBadge from "@/components/StockAvailabilityBadge";
 import AskMachinePriceButton from "@/components/AskMachinePriceButton";
+import FacturationBadge from "@/components/FacturationBadge";
 
 export default function CatalogItemDetailsModal({
   item,
@@ -219,9 +220,12 @@ export default function CatalogItemDetailsModal({
 
                 {item.supplier && (
                   <SupplierNameGate visible={canSeePrice}>
-                    <div className="flex items-center gap-2 text-sm text-gray-700">
-                      <MapPin className="w-4 h-4 text-gray-400" />
-                      <span>{item.supplier.name}</span>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-sm text-gray-700">
+                        <MapPin className="w-4 h-4 text-gray-400" />
+                        <span>{item.supplier.name}</span>
+                      </div>
+                      {item.supplier.usesFacturation ? <FacturationBadge /> : null}
                     </div>
                   </SupplierNameGate>
                 )}

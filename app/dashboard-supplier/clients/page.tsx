@@ -15,11 +15,13 @@ import {
 import {
   checkAuthSession,
   getMyListingQuota,
+  getLoyalClientIds,
   getOrCreateConversation,
   getPlatformLabs,
   type PlatformLab,
 } from "@/lib/api";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
+import LoyalClientBadge from "@/components/LoyalClientBadge";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 export default function SupplierClientsPage() {
@@ -31,6 +33,20 @@ export default function SupplierClientsPage() {
   const [error, setError] = useState<string | null>(null);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [messagingId, setMessagingId] = useState<string | null>(null);
+  const [loyalIds, setLoyalIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (!allowed) return;
+    let cancelled = false;
+    void getLoyalClientIds().then((result) => {
+      if (!cancelled && result.success && result.data) {
+        setLoyalIds(new Set(result.data.clientIds));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [allowed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,7 +190,10 @@ export default function SupplierClientsPage() {
                     <tr key={lab.id} className="hover:bg-gray-50/80">
                       <td className="px-4 py-3 text-gray-400 font-medium">{index + 1}</td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-gray-900">{name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-gray-900">{name}</span>
+                          {loyalIds.has(lab.id) ? <LoyalClientBadge compact /> : null}
+                        </div>
                         {lab.laboType ? (
                           <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
                             <Building2 className="h-3 w-3" />
