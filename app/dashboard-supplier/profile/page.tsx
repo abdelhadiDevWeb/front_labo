@@ -60,6 +60,7 @@ export default function SupplierProfilePage() {
   const [userData, setUserData] = useState<ClientData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isSavingFacturation, setIsSavingFacturation] = useState(false);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
@@ -224,6 +225,45 @@ export default function SupplierProfilePage() {
       ...prev,
       [name]: value,
     }));
+  };
+
+  const handleToggleFacturation = async () => {
+    if (isSavingFacturation) return;
+    const nextValue = !profileForm.usesFacturation;
+    setProfileForm((prev) => ({ ...prev, usesFacturation: nextValue }));
+    setIsSavingFacturation(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      const API_BASE_URL = getApiUrl();
+      const response = await apiFetch(`${API_BASE_URL}/supplier/profile`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ usesFacturation: nextValue }),
+      });
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        setProfileForm((prev) => ({ ...prev, usesFacturation: !nextValue }));
+        setError(result.message || "Erreur lors de la mise à jour de la facturation");
+        return;
+      }
+
+      const saved = !!result.data?.usesFacturation;
+      setProfileForm((prev) => ({ ...prev, usesFacturation: saved }));
+      if (result.data) setUserData(result.data);
+      window.dispatchEvent(new CustomEvent("profileUpdated"));
+      setSuccess(saved ? "Facturation activée !" : "Facturation désactivée.");
+      setTimeout(() => setSuccess(null), 3000);
+    } catch {
+      setProfileForm((prev) => ({ ...prev, usesFacturation: !nextValue }));
+      setError("Une erreur est survenue. Veuillez réessayer.");
+    } finally {
+      setIsSavingFacturation(false);
+    }
   };
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
@@ -671,7 +711,8 @@ export default function SupplierProfilePage() {
             </div>
             <div className="md:col-span-2">
               <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-3">
-                Délais & infos de livraison
+                <FileText className="w-4 h-4 text-violet-600" />
+                Activer la facturation
               </label>
               <div
                 className={`rounded-2xl border-2 p-4 sm:p-5 transition-colors ${
@@ -689,20 +730,16 @@ export default function SupplierProfilePage() {
                     <p className="text-sm text-gray-600">
                       Activez cette option pour indiquer aux laboratoires que vous proposez la
                       facturation. Elle s&apos;affiche sur votre page publique et sur chacun de
-                      vos produits / machines.
+                      vos produits, machines et services.
                     </p>
                   </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={profileForm.usesFacturation}
-                    onClick={() =>
-                      setProfileForm((prev) => ({
-                        ...prev,
-                        usesFacturation: !prev.usesFacturation,
-                      }))
-                    }
-                    className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                    disabled={isSavingFacturation}
+                    onClick={() => void handleToggleFacturation()}
+                    className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors disabled:opacity-60 ${
                       profileForm.usesFacturation ? "bg-violet-600" : "bg-gray-300"
                     }`}
                   >
@@ -721,6 +758,9 @@ export default function SupplierProfilePage() {
               </div>
             </div>
             <div className="md:col-span-2">
+              <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
+                Délais &amp; infos de livraison
+              </label>
               <p className="text-sm text-gray-500 mb-4">
                 Cliquez sur « Ajouter une note », choisissez une wilaya puis écrivez la note.
                 Vos notes s&apos;affichent sur la page de chacun de vos produits, machines et
